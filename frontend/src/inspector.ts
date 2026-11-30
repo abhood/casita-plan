@@ -1,7 +1,12 @@
 import { LitElement, css, html, nothing, svg, type TemplateResult } from "lit";
 import { APPLIANCE_TYPES } from "./devices";
 import { CATEGORIES, FINISHES, GLASSES, MODELS, drawPath, finishFor, glassFor, modelFor, paramsFor, type FixtureModel } from "./fixtures";
+import { OBJECT_TYPES, objectSize } from "./objects";
 import type { Collection, Floor, Hass } from "./types";
+
+/** Fields holding lengths or positions in feet: shown and typed in metres when the plan displays metric. */
+const LENGTH_KEYS = new Set(["at", "a", "b", "label_at", "range", "height", "thickness", "w", "d", "hinge", "swing_to"]);
+const M = 0.3048;
 
 type Field =
   | { key: string; label: string; type: "text" | "number" | "entity"; step?: number; domains?: string[]; ro?: boolean }
@@ -70,6 +75,15 @@ const FIELDS: Record<string, Field[]> = {
   zones: [
     { key: "name", label: "Name", type: "text" },
     { key: "kind", label: "Kind", type: "select", options: ["zone", "ignore"] },
+    { key: "min_dwell_s", label: "Occupied only after staying (s): skips people walking through", type: "number", step: 1 },
+    { key: "hold_s", label: "Stay occupied after they leave (s)", type: "number", step: 1 },
+  ],
+  ignore_zone: [
+    { key: "name", label: "Name", type: "text" },
+    { key: "kind", label: "Kind", type: "select", options: ["zone", "ignore"] },
+    { key: "active_when", label: "Only ignore while this is on (fan, heater, curtain motor; empty = always)", type: "entity",
+      domains: ["fan", "switch", "climate", "cover", "binary_sensor", "input_boolean", "media_player", "light"] },
+    { key: "active_state", label: "... in this state (empty = any 'on'-like state)", type: "text" },
   ],
   labels: [
     { key: "text", label: "Text", type: "text" },
@@ -146,19 +160,36 @@ const FIELDS: Record<string, Field[]> = {
     { key: "size", label: "Scale", type: "number", step: 0.1 },
   ],
   objects: [
-    { key: "type", label: "Type", type: "text" },
-    { key: "at", label: "Position", type: "point" },
-    { key: "rotate", label: "Rotation °", type: "number", step: 1 },
+    { key: "type", label: "Type", type: "select", options: Object.keys(OBJECT_TYPES) },
+    { key: "at", label: "Centre (ft)", type: "point" },
+    { key: "w", label: "Width ft", type: "number", step: 0.25 },
+    { key: "d", label: "Depth ft", type: "number", step: 0.25 },
+    { key: "rotate", label: "Rotation °", type: "number", step: 15 },
+    { key: "color", label: "Colour (CSS, optional)", type: "text" },
+  ],
+  text_object: [
+    { key: "text", label: "Text", type: "text" },
+    { key: "at", label: "Position (ft)", type: "point" },
+    { key: "size", label: "Size", type: "number", step: 0.1 },
+    { key: "rotate", label: "Rotation °", type: "number", step: 15 },
   ],
 };
 
 /** <casita-plan-inspector>: property sheet for the selected plan item. Emits "item-change" (commit) and "item-delete". */
 export class CasitaPlanInspector extends LitElement {
-  static properties = { hass: { attribute: false }, floor: { attribute: false }, coll: {}, item: { attribute: false } };
+  static properties = { hass: { attribute: false }, floor: { attribute: false }, coll: {}, item: { attribute: false }, units: {} };
   hass!: Hass;
   floor!: Floor;
   coll?: Collection;
   item?: any;
+  units: "ft" | "m" = "ft";
+
+  private get metric(): boolean { return this.units === "m"; }
+  private label(f: Field): string { return this.metric && LENGTH_KEYS.has(f.key) ? f.label.replace(/\bft\b/g, "m") : f.label; }
+  /** stored feet -> shown value */
+  private show(key: string, v: number): number { return this.metric && LENGTH_KEYS.has(key) ? Math.round((v * M) * 1000) / 1000 : v; }
+  /** typed value -> stored feet */
+  private store(key: string, v: number): number { return this.metric && LENGTH_KEYS.has(key) ? Math.round((v / M) * 10000) / 10000 : v; }
 
   private _cat?: string;
 
@@ -169,6 +200,8 @@ export class CasitaPlanInspector extends LitElement {
       const k = this.item.kind;
       return k === "ld2450" ? FIELDS.ld2450 : k === "camera" ? FIELDS.camera : FIELDS.presence;
     }
+    if (this.coll === "zones" && this.item.kind === "ignore") return FIELDS.ignore_zone;
+    if (this.coll === "objects" && this.item.type === "text") return FIELDS.text_object;
     return FIELDS[this.coll] ?? [];
   }
 
@@ -197,13 +230,17 @@ export class CasitaPlanInspector extends LitElement {
       case "select":
         return html`<label class="row">${f.label}<select @change=${(e: Event) => this.set(f.key, (e.target as HTMLSelectElement).value)}>
           ${f.options.map((o) => html`<option ?selected=${v === o} value=${o}>${o}</option>`)}</select></label>`;
-      case "number":
-        return html`<label class="row">${f.label}<input type="number" step=${f.step ?? 0.1} .value=${v ?? ""}
-          @change=${(e: Event) => { const t = (e.target as HTMLInputElement).value; this.set(f.key, t === "" ? undefined : Number(t)); }} /></label>`;
+      case "number": {
+        const ph = this.coll === "objects" && (f.key === "w" || f.key === "d") ? String(this.show(f.key, objectSize(this.item)[f.key === "w" ? 0 : 1])) : "";
+        return html`<label class="row">${this.label(f)}<input type="number" step=${f.step ?? 0.1} placeholder=${ph}
+          .value=${v === undefined || v === null ? "" : String(this.show(f.key, Number(v)))}
+          @change=${(e: Event) => { const t = (e.target as HTMLInputElement).value; this.set(f.key, t === "" ? undefined : this.store(f.key, Number(t))); }} /></label>`;
+      }
       case "point":
-        return html`<label class="row">${f.label}<span class="pt">
-          ${[0, 1].map((i) => html`<input type="number" step="0.0833" .value=${v ? String(v[i]) : ""}
-            @change=${(e: Event) => { const n = Number((e.target as HTMLInputElement).value); const p = [...(v ?? [0, 0])]; p[i] = n; this.set(f.key, p); }} />`)}
+        return html`<label class="row">${this.label(f)}<span class="pt">
+          ${[0, 1].map((i) => html`<input type="number" step=${this.metric && LENGTH_KEYS.has(f.key) ? "0.01" : "0.0833"}
+            .value=${v ? String(this.show(f.key, v[i])) : ""}
+            @change=${(e: Event) => { const n = this.store(f.key, Number((e.target as HTMLInputElement).value)); const p = [...(v ?? [0, 0])]; p[i] = n; this.set(f.key, p); }} />`)}
           </span></label>`;
       case "rooms": {
         const sel: string[] = v ?? [];
@@ -308,9 +345,31 @@ export class CasitaPlanInspector extends LitElement {
         <button @click=${() => this.set("position", undefined)}>Mark as placed</button></div>` : nothing}
       ${this.coll === "lights" || (this.coll === "sensors" && this.item.kind === "camera") ? this.renderLook() : nothing}
       ${this.fieldsFor().map((f) => this.renderField(f))}
+      ${this.coll === "openings" && this.item.hinge && this.item.swing_to ? html`<div class="actions">
+        <button @click=${this.flipSwing} title="Open the door to the other side of the wall">Flip swing side</button>
+        <button @click=${this.flipHinge} title="Move the hinge to the other end">Flip hinge end</button></div>` : nothing}
       ${isRadar ? html`<div class="hint">Entities used: <code>sensor.${(this.item.entity_prefix || this.item.device || this.item.id).replace(/-/g, "_")}_target_1_x</code> … target_3. Set <b>Status</b> to active once the node is online.</div>` : nothing}
       <div class="actions"><button class="danger" @click=${() => this.dispatchEvent(new CustomEvent("item-delete", { detail: { id: this.item.id }, bubbles: true, composed: true }))}>Delete</button></div>`;
   }
+
+  /** Door: swing to the other side of the wall (mirror swing_to across the wall line). */
+  private flipSwing = (): void => {
+    const it = this.item, h = it.hinge, s = it.swing_to;
+    const dx = it.b[0] - it.a[0], dy = it.b[1] - it.a[1], L = Math.hypot(dx, dy) || 1, ux = dx / L, uy = dy / L;
+    const rx = s[0] - h[0], ry = s[1] - h[1], along = rx * ux + ry * uy;
+    const px = rx - along * ux, py = ry - along * uy;
+    this.set("swing_to", [round(h[0] + along * ux - px), round(h[1] + along * uy - py)]);
+  };
+  /** Door: hinge at the other end, same side of the wall. */
+  private flipHinge = (): void => {
+    const it = this.item;
+    const atA = Math.hypot(it.hinge[0] - it.a[0], it.hinge[1] - it.a[1]) < Math.hypot(it.hinge[0] - it.b[0], it.hinge[1] - it.b[1]);
+    const from = atA ? it.a : it.b, to = atA ? it.b : it.a;
+    const off: [number, number] = [it.hinge[0] - from[0], it.hinge[1] - from[1]];
+    const sw: [number, number] = [it.swing_to[0] - it.hinge[0], it.swing_to[1] - it.hinge[1]];
+    it.hinge = [round(to[0] + off[0]), round(to[1] + off[1])];
+    this.set("swing_to", [round(it.hinge[0] + sw[0]), round(it.hinge[1] + sw[1])]);
+  };
 
   static styles = css`
     :host { display: block; font-size: 13px; color: var(--primary-text-color, #e6e9ee); }
@@ -350,3 +409,5 @@ export class CasitaPlanInspector extends LitElement {
   `;
 }
 if (!customElements.get("casita-plan-inspector")) customElements.define("casita-plan-inspector", CasitaPlanInspector);
+
+const round = (v: number) => Math.round(v * 10000) / 10000;

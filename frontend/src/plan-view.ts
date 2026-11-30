@@ -2,9 +2,14 @@ import { LitElement, css, html, nothing, svg, type PropertyValues, type SVGTempl
 import { fireMoreInfo } from "./api";
 import { devicePopover, fanPopover, renderDevice, type Ctx, type PopButton, type PopInfo, type Popover } from "./devices";
 import { bulbSpacing, drawPath, finishFor, glassFor, modelFor, paramsFor, pathBulbs, sizeFor, type DrawOpts } from "./fixtures";
-import { bearing, centroid, fovPolygon, headingVectors, pointInPolygon, pts, round4, segmentRect, sensorToPlan, snap } from "./geometry";
+import {
+  bearing, centroid, dist, fmtLen, fovPolygon, headingVectors, pointInPolygon, polygonArea, projectToSegment, pts, roomFromWalls, round4,
+  segmentRect, sensorToPlan, snap,
+} from "./geometry";
+import { OBJECT_TYPES, renderObject } from "./objects";
 import type {
-  Collection, Device, Floor, Hass, LayerKey, Light, Opening, PlanDoc, Pt, Room, Sensor, Track, TrackPayload, Wall, Zone,
+  Collection, CoverageMap, Device, Floor, Hass, Heatmap, LayerKey, Light, Opening, PlanDoc, Pt, Room, Sensor, Track, TrackPayload, Wall,
+  Zone,
 } from "./types";
 import { DEFAULT_LAYERS } from "./types";
 
@@ -18,13 +23,16 @@ const GLOW: Record<string, number> = {
 };
 
 export type Tool = "select" | "pan" | "add-radar" | "add-presence" | "add-light" | "add-camera" | "add-label" | "add-wall" |
-  "add-zone" | "add-ignore" | "add-room" | "add-device";
+  "add-zone" | "add-ignore" | "add-room" | "add-device" | "add-opening" | "add-object" | "measure" | "auto-room" | "bg-scale" |
+  "calibrate";
 
 /** What a tap on a [data-*] element does (see activate). */
 const TAP_SEL = "[data-nav],[data-tap],[data-call],[data-pop],[data-bump]";
 
 interface Drag {
   id: string; coll: Collection; handle: string; start: Pt; orig: any; pointerId: number; moved: boolean;
+  /** other selected items moving with it (multi-select) */
+  group?: { coll: Collection; id: string; orig: any }[];
 }
 
 /** <casita-plan-view>: renders one floor of the plan, live, with pan/zoom and (optionally) editing. */
@@ -42,6 +50,15 @@ export class CasitaPlanView extends LitElement {
     snapStep: { attribute: false },
     pending: { attribute: false },
     deviceKind: { attribute: false },
+    floorId: { attribute: false },
+    heatmap: { attribute: false },
+    analysis: { attribute: false },
+    openingKind: { attribute: false },
+    objectType: { attribute: false },
+    multi: { attribute: false },
+    suggestions: { attribute: false },
+    calPoints: { attribute: false },
+    placeEntity: { attribute: false },
   };
 
   hass!: Hass;
@@ -58,6 +75,24 @@ export class CasitaPlanView extends LitElement {
   pending: Pt[] = [];
   /** device kind placed by the add-device tool */
   deviceKind: Device["kind"] = "thermostat";
+  /** which floor to show (default: the first) */
+  floorId?: string;
+  /** detection heatmap (layer "heatmap") and radar coverage analysis (layer "analysis") from the integration */
+  heatmap?: Heatmap;
+  analysis?: CoverageMap;
+  /** door / window kind placed by add-opening, furniture type placed by add-object */
+  openingKind: Opening["kind"] = "door";
+  objectType = "sofa";
+  /** extra selected ids (shift-click) */
+  multi: string[] = [];
+  /** suggested ignore zones (learning) drawn dashed until accepted */
+  suggestions: Pt[][] = [];
+  /** calibration: plan points already clicked */
+  calPoints: Pt[] = [];
+  /** entity bound to the next light placed (unplaced-lights tray) */
+  placeEntity?: string;
+  /** measure tool result */
+  private measure?: [Pt, Pt];
   /** open popover (fan speeds, vacuum, car, thermostat): what it is for and where */
   private pop?: { kind: string; id: string; at: Pt };
   /** thermostat targets bumped with +/- but not yet confirmed by HA (debounced) */
@@ -74,11 +109,15 @@ export class CasitaPlanView extends LitElement {
   private trails = new Map<number, Array<[number, number, number]>>();
   private hover?: Pt;
 
-  get floor(): Floor { return this.plan.floors[0]; }
+  get floor(): Floor { return this.plan.floors.find((f) => f.id === this.floorId) ?? this.plan.floors[0]; }
+
+  get units(): "ft" | "m" { return this.plan?.display_units === "m" ? "m" : "ft"; }
 
   // ------------------------------------------------------------------------------------------------ lifecycle
   protected willUpdate(changed: PropertyValues): void {
     if ((changed.has("plan") || changed.has("region")) && this.plan && !this.vbInit) this.fit();
+    if (changed.has("floorId") && changed.get("floorId") !== undefined && this.plan) this.fit();
+    if (changed.has("tool")) this.measure = undefined;
     if (changed.has("tracks")) this.updateTrails();
   }
 
@@ -113,9 +152,35 @@ export class CasitaPlanView extends LitElement {
     return [p.x, p.y];
   }
 
-  private snapPt(p: Pt, ev?: PointerEvent | MouseEvent): Pt {
+  private snapPt(p: Pt, ev?: PointerEvent | MouseEvent, exclude?: string): Pt {
     if (ev?.altKey) return [round4(p[0]), round4(p[1])];
+    const v = this.editing ? this.nearVertex(p, exclude) : undefined;
+    if (v) return v;
     return [round4(snap(p[0], this.snapStep)), round4(snap(p[1], this.snapStep))];
+  }
+
+  /** An existing corner (wall end, room / zone corner, opening end) close to p, to snap to. */
+  private nearVertex(p: Pt, exclude?: string): Pt | undefined {
+    const f = this.floor;
+    const r = Math.max(0.2, this.vb.w / 140);
+    let best: Pt | undefined, bd = r;
+    const consider = (q: Pt) => { const d = dist(p, q); if (d < bd) { bd = d; best = q; } };
+    for (const w of f.walls) if (w.id !== exclude) { consider(w.a); consider(w.b); }
+    for (const o of f.openings) if (o.id !== exclude) { consider(o.a); consider(o.b); }
+    for (const rm of f.rooms) if (rm.id !== exclude) rm.polygon.forEach(consider);
+    for (const z of f.zones ?? []) if (z.id !== exclude) z.polygon.forEach(consider);
+    for (const q of this.pending) consider(q);
+    return best ? [best[0], best[1]] : undefined;
+  }
+
+  /** p moved onto the nearest wall centre line (for doors and windows), if one is within 1.5 ft. */
+  private onWall(p: Pt): { q: Pt; wall?: Wall } {
+    let best: { q: Pt; wall?: Wall } = { q: p }, bd = 1.5;
+    for (const w of this.floor.walls) {
+      const r = projectToSegment(p, w.a, w.b);
+      if (r.d < bd) { bd = r.d; best = { q: [round4(snap(r.q[0], 1 / 12)), round4(snap(r.q[1], 1 / 12))], wall: w }; }
+    }
+    return best;
   }
 
   // ------------------------------------------------------------------------------------------------ events
@@ -149,7 +214,8 @@ export class CasitaPlanView extends LitElement {
     const p = this.toPlan(ev.clientX, ev.clientY);
 
     if (this.editing && this.tool !== "select" && this.tool !== "pan" && ev.button === 0) {
-      this.placeTool(this.snapPt(p, ev), ev);
+      const raw = this.tool === "measure" || this.tool === "bg-scale" || this.tool === "calibrate" || this.tool === "auto-room";
+      this.placeTool(raw ? (this.tool === "measure" && !ev.altKey ? this.nearVertex(p) ?? p : p) : this.snapPt(p, ev), ev);
       return;
     }
 
@@ -160,6 +226,16 @@ export class CasitaPlanView extends LitElement {
       const handle = hit.dataset.handle ?? "body";
       const item = ((this.floor[coll] as any[] | undefined) ?? []).find((i: any) => i.id === id);
       if (item) {
+        if (ev.shiftKey && this.selected && this.selected !== id) {
+          // shift-click: add to / remove from the multi-selection
+          const m = new Set(this.multi);
+          if (m.has(id)) m.delete(id); else m.add(id);
+          this.multi = [...m];
+          this.dispatch("multi", { ids: this.multi });
+          this.requestUpdate();
+          return;
+        }
+        if (this.selected !== id && !this.multi.includes(id)) { this.multi = []; this.dispatch("multi", { ids: [] }); }
         this.selected = id;
         this.dispatch("select", { id });
         if (handle.startsWith("v:") && ev.altKey && (coll === "rooms" || coll === "zones")) {
@@ -170,13 +246,17 @@ export class CasitaPlanView extends LitElement {
         if ((item as any).managed_by && handle === "body" && !ev.shiftKey) {
           // managed objects can still be moved; the inspector warns and offers Detach
         }
-        this.drag = { id, coll, handle, start: p, orig: structuredClone(item), pointerId: ev.pointerId, moved: false };
+        const group = handle === "body" ? this.multi.filter((m) => m !== id).map((m) => this.findItem(m))
+          .filter((x): x is { coll: Collection; item: any } => !!x).map((x) => ({ coll: x.coll, id: x.item.id, orig: structuredClone(x.item) })) : [];
+        this.drag = { id, coll, handle, start: p, orig: structuredClone(item), pointerId: ev.pointerId, moved: false, group };
         return;
       }
     }
     if (this.editing && this.tool === "select" && !hit && ev.button === 0) {
       this.selected = undefined;
+      this.multi = [];
       this.dispatch("select", { id: undefined });
+      this.dispatch("multi", { ids: [] });
     }
     // view mode taps
     this.tapStart = { x: ev.clientX, y: ev.clientY, t: Date.now(), target: (target as Element).closest?.(TAP_SEL) ?? null };
@@ -191,7 +271,8 @@ export class CasitaPlanView extends LitElement {
   private onPointerMove(ev: PointerEvent): void {
     if (this.pointers.has(ev.pointerId)) this.pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
     if (this.editing && this.tool !== "select" && this.pending.length) {
-      this.hover = this.snapPt(this.toPlan(ev.clientX, ev.clientY), ev);
+      const q = this.toPlan(ev.clientX, ev.clientY);
+      this.hover = this.tool === "add-opening" ? this.onWall(q).q : this.tool === "measure" || this.tool === "bg-scale" ? q : this.snapPt(q, ev);
       this.requestUpdate();
     }
     if (this.pinchStart && this.pointers.size === 2) {
@@ -381,23 +462,30 @@ export class CasitaPlanView extends LitElement {
     const dx = p[0] - d.start[0], dy = p[1] - d.start[1];
     if (!d.moved && Math.hypot(dx, dy) < 0.05) return;
     d.moved = true;
-    const mv = (q: Pt): Pt => this.snapPt([q[0] + dx, q[1] + dy], ev);
+    const mv = (q: Pt): Pt => [round4(snap(q[0] + dx, ev.altKey ? 0 : this.snapStep)), round4(snap(q[1] + dy, ev.altKey ? 0 : this.snapStep))];
     const o = d.orig;
     if (d.handle === "heading") {
       let h = bearing(item.at, p);
       if (!ev.shiftKey) h = Math.round(h / 5) * 5;
       item.heading = round4(h % 360);
     } else if (d.handle === "a" || d.handle === "b") {
-      item[d.handle] = this.snapPt(p, ev);
+      item[d.handle] = d.coll === "openings" ? this.onWall(p).q : this.snapPt(p, ev, item.id);
     } else if (d.handle.startsWith("v:")) {
-      item.polygon[Number(d.handle.slice(2))] = this.snapPt(p, ev);
+      item.polygon[Number(d.handle.slice(2))] = this.snapPt(p, ev, item.id);
     } else {
-      if (o.at) item.at = mv(o.at);
-      if (o.a) { item.a = mv(o.a); item.b = mv(o.b); }
-      if (o.hinge) { item.hinge = mv(o.hinge); item.swing_to = mv(o.swing_to); }
-      if (o.polygon) item.polygon = o.polygon.map(mv);
-      if (o.path) item.path = o.path.map(mv);
-      if (o.label_at) item.label_at = mv(o.label_at);
+      const move = (it: any, orig: any) => {
+        if (orig.at) it.at = mv(orig.at);
+        if (orig.a) { it.a = mv(orig.a); it.b = mv(orig.b); }
+        if (orig.hinge) { it.hinge = mv(orig.hinge); it.swing_to = mv(orig.swing_to); }
+        if (orig.polygon) it.polygon = orig.polygon.map(mv);
+        if (orig.path) it.path = orig.path.map(mv);
+        if (orig.label_at) it.label_at = mv(orig.label_at);
+      };
+      move(item, o);
+      for (const g of d.group ?? []) {
+        const it = ((this.floor[g.coll] as any[] | undefined) ?? []).find((i) => i.id === g.id);
+        if (it) move(it, g.orig);
+      }
     }
     this.dispatch("plan-change", {});
     this.requestUpdate();
@@ -430,9 +518,58 @@ export class CasitaPlanView extends LitElement {
       case "add-camera":
         created = { coll: "sensors", item: { id: this.uniqueId("camera"), kind: "camera", at: p, heading: 180, fov: 95, range: 30, entity: "" } };
         break;
-      case "add-light":
-        created = { coll: "lights", item: { id: this.uniqueId("light"), style: "bulb", at: p, entity: "", size: 0.6 } };
+      case "add-light": {
+        const ent = this.placeEntity;
+        const base = ent ? ent.split(".")[1] : "light";
+        created = { coll: "lights", item: { id: this.uniqueId(base.replace(/[^a-z0-9_]/g, "_")), style: "bulb", at: p, entity: ent ?? "", size: 0.6 } };
         break;
+      }
+      case "add-object": {
+        const t = this.objectType;
+        const def = OBJECT_TYPES[t] ?? OBJECT_TYPES.rect;
+        const item: any = { id: this.uniqueId(t), type: t, at: p };
+        if (t === "text") item.text = "Text";
+        else if (t === "polygon") item.polygon = [[p[0] - 1, p[1] - 1], [p[0] + 1, p[1] - 1], [p[0] + 1, p[1] + 1], [p[0] - 1, p[1] + 1]];
+        else { item.w = def[1]; item.d = def[2]; item.rotate = 0; }
+        created = { coll: "objects", item };
+        break;
+      }
+      case "add-opening": {
+        const { q, wall } = this.onWall(p);
+        if (!this.pending.length) { this.pending = [q]; this.requestUpdate(); return; }
+        const a = this.pending[0];
+        this.pending = [];
+        if (dist(a, q) < 0.5) { this.requestUpdate(); return; }
+        const item: any = { id: this.uniqueId(this.openingKind), kind: this.openingKind, a, b: q };
+        if (this.openingKind === "door") {
+          // hinge at the first end, swinging 90 degrees to the left of a -> b (flip it in the inspector)
+          const L = dist(a, q), n: Pt = [-(q[1] - a[1]) / L, (q[0] - a[0]) / L];
+          item.hinge = a;
+          item.swing_to = [round4(a[0] + n[0] * L), round4(a[1] + n[1] * L)];
+        }
+        if (wall?.exterior && this.openingKind === "opening") item.kind = "door";
+        created = { coll: "openings", item };
+        break;
+      }
+      case "measure": case "bg-scale": {
+        if (!this.pending.length) { this.pending = [p]; this.measure = undefined; this.requestUpdate(); return; }
+        const a = this.pending[0];
+        this.pending = [];
+        if (this.tool === "bg-scale") { this.dispatch("bg-scale", { a, b: p }); return; }
+        this.measure = [a, p];
+        this.requestUpdate();
+        return;
+      }
+      case "auto-room": {
+        const poly = roomFromWalls(p, f.walls, f.extent);
+        if (!poly) { this.dispatch("notice", { text: "No closed room there: the walls around that point leave a gap (or the point is inside a wall)." }); return; }
+        const n = f.rooms.length + 1;
+        created = { coll: "rooms", item: { id: this.uniqueId("room"), name: `Room ${n}`, polygon: poly } };
+        break;
+      }
+      case "calibrate":
+        this.dispatch("cal-point", { p });
+        return;
       case "add-label":
         created = { coll: "labels", item: { id: this.uniqueId("label"), text: "Label", at: p, size: 1 } };
         break;
@@ -508,7 +645,8 @@ export class CasitaPlanView extends LitElement {
     const vb = this.vb;
     const occupied = this.occupiedRooms();
     const sel = this.selected;
-    const ext = this.plan.background?.extent ?? f.extent;
+    const ext = (f as any).background?.extent ?? this.plan.background?.extent ?? f.extent;
+    const tracks = this.tracks.tracks.filter((t) => !t.floor || t.floor === f.id);
     return html`
       <svg class="plan ${this.editing ? "editing" : ""} tool-${this.tool}" viewBox="${vb.x} ${vb.y} ${vb.w} ${vb.h}"
         preserveAspectRatio="xMidYMid meet"
@@ -522,7 +660,10 @@ export class CasitaPlanView extends LitElement {
         </defs>
         ${L.background && this.bgUrl ? svg`<image href=${this.bgUrl} x=${ext[0]} y=${ext[1]} width=${ext[2] - ext[0]}
             height=${ext[3] - ext[1]} preserveAspectRatio="xMidYMid meet" class="bg"></image>` : nothing}
-        ${L.rooms ? f.rooms.map((r) => this.renderRoom(r, occupied.has(r.id), sel === r.id)) : nothing}
+        ${L.rooms ? f.rooms.map((r) => this.renderRoom(r, occupied.has(r.id), sel === r.id || this.multi.includes(r.id))) : nothing}
+        ${L.objects ? (f.objects ?? []).map((o) => renderObject(o as any, this.editing ? o.id : undefined, sel === o.id || this.multi.includes(o.id))) : nothing}
+        ${L.analysis && this.analysis ? this.renderAnalysis(this.analysis) : nothing}
+        ${L.heatmap && this.heatmap ? this.renderHeatmap(this.heatmap) : nothing}
         ${L.zones ? (f.zones ?? []).map((z) => this.renderZone(z, sel === z.id)) : nothing}
         ${L.coverage || this.editing ? (f.sensors ?? []).filter((s) => s.kind === "ld2450").map((s) => this.renderCoverage(s, sel === s.id)) : nothing}
         ${L.lights ? this.renderGlows(f) : nothing}
@@ -533,9 +674,13 @@ export class CasitaPlanView extends LitElement {
         ${L.devices ? (f.devices ?? []).map((d) => renderDevice(d, this.ctx(), sel === d.id)) : nothing}
         ${L.labels ? this.renderLabels(f) : nothing}
         ${L.raw ? this.renderRaw(f) : nothing}
-        ${L.tracks ? this.renderTracks(this.tracks.tracks) : nothing}
+        ${L.tracks ? this.renderTracks(tracks) : nothing}
+        ${this.suggestions.length ? svg`<g class="suggest" pointer-events="none">${this.suggestions.map((poly) => svg`<polygon points=${pts(poly)}></polygon>`)}</g>` : nothing}
         ${this.editing ? this.renderSelectedOverlay() : nothing}
         ${this.editing && this.pending.length ? this.renderPending() : nothing}
+        ${this.measure ? this.renderMeasure(this.measure[0], this.measure[1]) : nothing}
+        ${this.calPoints.length ? svg`<g class="calpts" pointer-events="none">${this.calPoints.map((q, i) => svg`<circle cx=${q[0]} cy=${q[1]} r="0.35"></circle>
+          <text x=${q[0]} y=${q[1] - 0.6}>${i + 1}</text>`)}</g>` : nothing}
       </svg>
       ${!this.editing && this.pop ? this.renderPopover() : nothing}`;
   }
@@ -900,6 +1045,7 @@ export class CasitaPlanView extends LitElement {
           <circle r="0.62" fill=${t.confirmed ? c : "none"} stroke="#fff" stroke-width="0.1"
             stroke-dasharray=${t.confirmed ? nothing : "0.2 0.15"}></circle>
           ${sp > 0.4 ? svg`<path d=${`M0,0L${(t.vx / sp) * 1.2},${(t.vy / sp) * 1.2}`} stroke="#fff" stroke-width="0.1" stroke-linecap="round"></path>` : nothing}
+          ${t.name ? svg`<text class="tname" y="-1.05">${t.name}</text>` : nothing}
         </g>`;
       })}
     </g>`;
@@ -919,12 +1065,23 @@ export class CasitaPlanView extends LitElement {
       out.push(svg`<path d=${`M${item.at[0]},${item.at[1]}L${hp[0]},${hp[1]}`} class="hline"></path>`, H(hp, "heading", "rot"));
       if (item.kind === "ld2450") out.push(this.renderLivePreview(item));
     }
-    if (coll === "walls" || coll === "openings") out.push(H(item.a, "a"), H(item.b, "b"));
+    if (coll === "walls" || coll === "openings") {
+      out.push(H(item.a, "a"), H(item.b, "b"), this.lenLabel(item.a, item.b));
+    }
     if (coll === "rooms" || coll === "zones") {
       out.push(svg`<polygon points=${pts(item.polygon)} class="selpoly"></polygon>`);
       item.polygon.forEach((p: Pt, i: number) => out.push(H(p, `v:${i}`)));
+      item.polygon.forEach((p: Pt, i: number) => out.push(this.lenLabel(p, item.polygon[(i + 1) % item.polygon.length])));
+      const c = centroid(item.polygon), A = polygonArea(item.polygon);
+      out.push(svg`<text class="dim area" x=${c[0]} y=${c[1] + 0.9}>${this.units === "m" ? `${(A * 0.0929).toFixed(1)} m²` : `${Math.round(A)} sq ft`}</text>`);
     }
     if (item.at) out.push(svg`<circle cx=${item.at[0]} cy=${item.at[1]} r="0.75" class="selring"></circle>`);
+    for (const m of this.multi) {
+      const x = this.findItem(m)?.item;
+      if (x?.at) out.push(svg`<circle cx=${x.at[0]} cy=${x.at[1]} r="0.75" class="selring"></circle>`);
+      else if (x?.polygon) out.push(svg`<polygon points=${pts(x.polygon)} class="selpoly"></polygon>`);
+      else if (x?.a) out.push(svg`<path d=${`M${x.a[0]},${x.a[1]}L${x.b[0]},${x.b[1]}`} class="selline"></path>`);
+    }
     return svg`<g class="overlay">${out}</g>`;
   }
 
@@ -937,11 +1094,49 @@ export class CasitaPlanView extends LitElement {
 
   private renderPending(): SVGTemplateResult {
     const p = this.hover ? [...this.pending, this.hover] : this.pending;
-    if (this.tool === "add-wall") {
-      return svg`<g class="pending">${p.length === 2 ? svg`<polygon points=${pts(segmentRect(p[0], p[1], 0.36))}></polygon>` : nothing}
-        ${p.map((q) => svg`<circle cx=${q[0]} cy=${q[1]} r="0.2"></circle>`)}</g>`;
+    const last = p.length >= 2 ? this.lenLabel(p[p.length - 2], p[p.length - 1]) : nothing;
+    if (this.tool === "measure" || this.tool === "bg-scale") {
+      return p.length === 2 ? this.renderMeasure(p[0], p[1]) : svg`<g class="pending"><circle cx=${p[0][0]} cy=${p[0][1]} r="0.2"></circle></g>`;
     }
-    return svg`<g class="pending"><polyline points=${pts(p)}></polyline>${this.pending.map((q) => svg`<circle cx=${q[0]} cy=${q[1]} r="0.2"></circle>`)}</g>`;
+    if (this.tool === "add-wall" || this.tool === "add-opening") {
+      return svg`<g class="pending">${p.length === 2 ? svg`<polygon points=${pts(segmentRect(p[0], p[1], this.tool === "add-wall" ? 0.36 : 0.5))}></polygon>` : nothing}
+        ${p.map((q) => svg`<circle cx=${q[0]} cy=${q[1]} r="0.2"></circle>`)}${last}</g>`;
+    }
+    return svg`<g class="pending"><polyline points=${pts(p)}></polyline>${this.pending.map((q) => svg`<circle cx=${q[0]} cy=${q[1]} r="0.2"></circle>`)}${last}</g>`;
+  }
+
+  /** A length written beside the segment a-b. */
+  private lenLabel(a: Pt, b: Pt): SVGTemplateResult {
+    const L = dist(a, b);
+    if (L < 0.4) return svg``;
+    const mid: Pt = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    const n: Pt = [-(b[1] - a[1]) / L, (b[0] - a[0]) / L];
+    let ang = (Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI;
+    if (ang > 90) ang -= 180;
+    if (ang < -90) ang += 180;
+    const at: Pt = [mid[0] + n[0] * 0.55, mid[1] + n[1] * 0.55];
+    return svg`<text class="dim" transform=${`translate(${at[0]},${at[1]}) rotate(${ang})`}>${fmtLen(L, this.units)}</text>`;
+  }
+
+  private renderMeasure(a: Pt, b: Pt): SVGTemplateResult {
+    return svg`<g class="measure" pointer-events="none"><path d=${`M${a[0]},${a[1]}L${b[0]},${b[1]}`}></path>
+      <circle cx=${a[0]} cy=${a[1]} r="0.15"></circle><circle cx=${b[0]} cy=${b[1]} r="0.15"></circle>${this.lenLabel(a, b)}</g>`;
+  }
+
+  private renderHeatmap(h: Heatmap): SVGTemplateResult {
+    const max = Math.max(h.max, 1e-6);
+    return svg`<g class="heat" pointer-events="none">${h.cells.map(([i, j, v]) => {
+      const k = Math.min(1, Math.sqrt(v / max));
+      return svg`<rect x=${i * h.cell} y=${j * h.cell} width=${h.cell} height=${h.cell}
+        fill=${`hsl(${Math.round(220 - 220 * k)},90%,55%)`} fill-opacity=${(0.15 + 0.55 * k).toFixed(2)}></rect>`;
+    })}</g>`;
+  }
+
+  private renderAnalysis(c: CoverageMap): SVGTemplateResult {
+    const col = ["rgba(239,83,80,0.32)", "rgba(102,187,106,0.28)", "rgba(66,165,245,0.36)"];
+    const half = c.step / 2;
+    return svg`<g class="analysis" pointer-events="none">${c.cells.map(([x, y, n]) => svg`<rect x=${x - half} y=${y - half}
+      width=${c.step} height=${c.step} fill=${col[Math.min(n, 2)]}></rect>`)}</g>`;
   }
 
   static styles = css`
@@ -1035,6 +1230,20 @@ export class CasitaPlanView extends LitElement {
     .pending polyline { fill: rgba(92, 255, 200, 0.1); stroke: #5cffc8; stroke-width: 0.08; }
     .pending polygon { fill: rgba(144, 202, 249, 0.6); }
     .pending circle { fill: #5cffc8; }
+    .dim { fill: #ffe082; font: 600 0.42px sans-serif; text-anchor: middle; dominant-baseline: middle; pointer-events: none;
+      paint-order: stroke; stroke: #141820; stroke-width: 0.12px; }
+    .dim.area { fill: #b3e5fc; font-size: 0.5px; }
+    .measure path { stroke: #ffe082; stroke-width: 0.06; stroke-dasharray: 0.25 0.12; }
+    .measure circle { fill: #ffe082; }
+    .tname { fill: #fff; font: 600 0.55px sans-serif; text-anchor: middle; paint-order: stroke; stroke: #141820; stroke-width: 0.14px; }
+    .otext { fill: #c9d1db; font: 500 0.7px sans-serif; text-anchor: middle; dominant-baseline: middle; }
+    .object.sel > * { filter: drop-shadow(0 0 0.12px #42a5f5); }
+    .object.sel rect, .object.sel polygon, .object.sel ellipse { stroke: #42a5f5; }
+    svg.editing .object { cursor: grab; }
+    .suggest polygon { fill: rgba(255, 80, 80, 0.12); stroke: #ff5252; stroke-width: 0.08; stroke-dasharray: 0.3 0.15; }
+    .calpts circle { fill: #ffb300; stroke: #fff; stroke-width: 0.06; }
+    .calpts text { fill: #ffb300; font: 700 0.6px sans-serif; text-anchor: middle; }
+    .overlay .selline { stroke: #42a5f5; stroke-width: 0.5; stroke-opacity: 0.35; pointer-events: none; }
   `;
 }
 

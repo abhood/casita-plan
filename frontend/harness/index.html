@@ -31,10 +31,24 @@ for (const l of plan.floors[0].lights) if (l.entity && !states[l.entity]) states
 for (const [k, v] of Object.entries(states)) v.entity_id = k;
 let t = 0;
 const tracksMsg = () => ({ts: Date.now()/1000, present_rooms: ["bathroom"], raw: [{sensor:"radar_living",n:1,x:800,y:2400,speed:0}],
-  tracks: [{id:1,x:33+Math.sin(t)*4,y:28.5,vx:Math.cos(t)*2,vy:0,room:"living",zones:[],confirmed:true,sources:["radar_living"],age:5,stale:0},
+  health: {radar_living:{source:"frames",age:0.1,rate:9.8,targets:1,link:"on"}, radar_dining:{source:"entities",age:0.4,rate:4.1,targets:1,link:"on"},
+    radar_master_bedroom:{source:"none",age:null,rate:0,targets:0,link:null}}, learning: qs.get("learn") ? {active:true,remaining:420,points:57} : null,
+  tracks: [{id:1,x:33+Math.sin(t)*4,y:28.5,vx:Math.cos(t)*2,vy:0,room:"living",zones:[],confirmed:true,sources:["radar_living"],age:5,stale:0,name:"Alex"},
            {id:2,x:24,y:7.5,vx:0,vy:0,room:"dining",zones:["dining_table"],confirmed:true,sources:["radar_dining"],age:5,stale:0}]});
 const hass = { states, user:{is_admin:true}, config:{unit_system:{temperature:"°F"}},
-  callWS: async (m) => m.type==="casita_plan/plan/get" ? {plan, can_edit:true} : m.type==="auth/sign_path" ? {path:"base.svg"} : ({}),
+  callWS: async (m) => {
+    if (m.type==="casita_plan/plan/get") return {plan, can_edit:true};
+    if (m.type==="auth/sign_path") return {path:"base.svg"};
+    if (m.type==="casita_plan/radars/discover") return {radars:[
+      {prefix:"radar_living",device:"radar-living",name:"Living radar",manufacturer:"Espressif",model:"XIAO ESP32-C6",in_plan:"radar_living",frames:true,available:true},
+      {prefix:"everything_presence_lite_1a2b3c",device:"everything-presence-lite-1a2b3c",name:"Everything Presence Lite",manufacturer:"Everything Smart Technology",model:"EP Lite",in_plan:null,frames:false,available:true}]};
+    if (m.type==="casita_plan/coverage") { const cells=[], rooms={}; for (const r of plan.floors[0].rooms) { const xs=r.polygon.map(p=>p[0]), ys=r.polygon.map(p=>p[1]);
+        let n=0,c=0; for (let x=Math.min(...xs)+0.4;x<Math.max(...xs);x+=0.75) for (let y=Math.min(...ys)+0.4;y<Math.max(...ys);y+=0.75) { const k=(r.id==="living"||r.id==="dining")?((x+y)%7<2?2:1):(r.id==="kitchen"||r.id==="master_bedroom")?((x*3+y)%5<1?0:1):0; cells.push([x,y,k]); n++; c+=k>0; }
+        rooms[r.id]={covered:n?c/n:0,overlap:0,radars:[],area_ft2:0}; } return {step:0.75,cells,rooms}; }
+    if (m.type==="casita_plan/heatmap") { const cells=[]; for (let i=0;i<400;i++){ const a=i*0.37; cells.push([Math.round((33+Math.sin(a)*5)/0.5),Math.round((27+Math.cos(a*1.3)*3)/0.5),1+(i%7)]); }
+      return {cell:0.5,cells,max:7,total:400}; }
+    if (m.type==="casita_plan/calibrate/solve") return {at:[43.2,31.2],heading:314.2,mirror:false,rms_ft:0.31,max_ft:0.5,residuals:[0.2,0.4,0.3]};
+    return {}; },
   callService: async (...a) => console.log("service", a),
   connection: { subscribeMessage: async (cb, m) => { if (m.type==="casita_plan/tracks/subscribe") { cb(tracksMsg()); setInterval(()=>{t+=0.2; cb(tracksMsg());},200);} return async()=>{}; } } };
 const el = document.createElement(qs.get("el") || "casita-plan-panel");
@@ -43,5 +57,9 @@ if (qs.get("w")) { el.style.width = qs.get("w")+"px"; el.style.height = (qs.get(
 el.hass = hass; document.body.appendChild(el);
 if (qs.get("tap")) setTimeout(()=>{ const v = el.shadowRoot.querySelector("casita-plan-view") ?? el.shadowRoot.querySelector("ha-card casita-plan-view"); const t = v.shadowRoot.querySelector(`[data-pop="${qs.get("tap")}"]`);
   if (t) v.activate(t); else console.log("no tap target"); }, 900);
-if (qs.get("edit")) setTimeout(()=>{ el.startEdit(); el._sel = qs.get("sel"); }, 800);
+if (qs.get("edit")) setTimeout(()=>{ el.startEdit(); el._sel = qs.get("sel"); if (qs.get("tool")) el._tool = qs.get("tool"); if (qs.get("multi")) el._multi = qs.get("multi").split(","); if (qs.get("cal")) el.startCal(qs.get("cal")); }, 800);
+if (qs.get("side")) setTimeout(()=>{ el.openSide(qs.get("side")); }, 900);
+if (qs.get("layers")) setTimeout(()=>{ for (const k of qs.get("layers").split(",")) el.setLayer(k, true); }, 850);
+if (qs.get("empty")) { plan.floors[0] = {...plan.floors[0], rooms:[], walls:[], openings:[], lights:[], sensors:[], zones:[], objects:[], devices:[], labels:[]}; delete plan.background; }
+if (qs.get("metric")) plan.display_units = "m";
 </script></body></html>

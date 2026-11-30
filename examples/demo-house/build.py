@@ -103,9 +103,32 @@ def build() -> Plan:
              model="doorbell")
 
     # ---------------------------------------------------------------- zones -> HA entities; ignore zones drop ghosts
-    p.zone("couch", [(22, 24), (36, 24), (36, 27.5), (22, 27.5)], name="Couch")
-    p.zone("dining_table", [(20.5, 4.5), (27.5, 4.5), (27.5, 10.5), (20.5, 10.5)], name="Dining Table")
-    p.zone("living_fan_ignore", [(27, 21), (31, 21), (31, 25), (27, 25)], kind="ignore", name="Living fan")
+    # min_dwell_s: only "occupied" after someone stays (not when they walk past); hold_s: stays on briefly after they get up
+    p.zone("couch", [(22, 24), (36, 24), (36, 27.5), (22, 27.5)], name="Couch", min_dwell_s=5, hold_s=20)
+    p.zone("dining_table", [(20.5, 4.5), (27.5, 4.5), (27.5, 10.5), (20.5, 10.5)], name="Dining Table", min_dwell_s=10)
+    # a conditional ignore zone: the ceiling fan's blades only fool the radar while the fan is spinning
+    p.zone("living_fan_ignore", [(27, 21), (31, 21), (31, 25), (27, 25)], kind="ignore", name="Living fan",
+           active_when="fan.living_fan")
+
+    # ---------------------------------------------------------------- furniture (the `objects` layer)
+    p.object("master_bed", "bed", (6.5, 7), w=5, d=6.7, rotate=90)
+    p.object("bedroom_bed", "bed", (5, 27), w=3.3, d=6.3, rotate=90)
+    p.object("bedroom_desk", "desk", (11.5, 29.8), w=4, d=2)
+    p.object("bath_tub", "tub", (8.2, 20.3), w=5, d=2.6)
+    p.object("bath_toilet", "toilet", (10, 15.6), rotate=0)
+    p.object("dining_table_obj", "table", (24, 7.5), w=6, d=3.5)
+    p.object("kitchen_island", "island", (37, 8.5), w=7, d=3)
+    p.object("kitchen_counter", "counter", (37, 1.6), w=12.5, d=2)
+    p.object("kitchen_range", "range", (40.5, 1.7))
+    p.object("kitchen_fridge", "fridge", (42.2, 11), w=2.6, d=3, rotate=90)
+    p.object("living_rug", "rug", (29, 25.8), w=10, d=6.5)
+    p.object("living_sofa", "sofa", (29, 26.2), w=9, d=3.2, rotate=180)
+    p.object("living_tv", "tv", (29, 21.2), w=5, d=0.4)
+    p.object("living_chair", "chair", (38.5, 23), rotate=270)
+    p.object("living_plant", "plant", (42.3, 15.2))
+
+    # ---------------------------------------------------------------- people: names follow room-presence entities
+    p.doc["people"] = [{"name": "Alex", "entity": "sensor.alex_phone_area"}]
 
     # ---------------------------------------------------------------- device widgets
     p.device("thermostat", "thermostat", (16, 9.5), entity="climate.thermostat", name="Thermostat", variant="simple", size=2)

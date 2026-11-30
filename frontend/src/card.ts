@@ -13,6 +13,10 @@ interface CardConfig {
   height?: string;
   layers?: Partial<Record<LayerKey, boolean>>;
   show_people_count?: boolean;
+  /** floor id to show (default: the first floor) */
+  floor?: string;
+  /** card background behind the plan (any CSS colour), e.g. "var(--card-background-color)" or "transparent" */
+  background?: string;
 }
 
 /** Lovelace card: `type: custom:casita-plan-card`. View-only; tap lights to toggle, long-press for more-info. */
@@ -42,7 +46,9 @@ export class CasitaPlanCard extends LitElement {
     this._connected = true;
     try {
       this._plan = (await getPlan(this.hass)).plan;
-      if (this._plan.background?.image && this.layers().background) this._bg = await assetUrl(this.hass, this._plan.background.image).catch(() => undefined);
+      const fl: any = this._plan.floors.find((f) => f.id === this._cfg.floor);
+      const bgImg = fl?.background?.image ?? (!fl || fl === this._plan.floors[0] ? this._plan.background?.image : undefined);
+      if (bgImg && this.layers().background) this._bg = await assetUrl(this.hass, bgImg).catch(() => undefined);
       const u1 = await subscribeTracks(this.hass, (p) => (this._tracks = p));
       this.unsubs.push(() => void u1());
       const u2 = await subscribePlan(this.hass, (p) => (this._plan = p));
@@ -66,7 +72,8 @@ export class CasitaPlanCard extends LitElement {
     if (!r || !this._plan) return undefined;
     if (Array.isArray(r) && typeof r[0] === "number") return r as [number, number, number, number];
     const ids = Array.isArray(r) ? (r as string[]) : [r as string];
-    const pts: Pt[] = this._plan.floors[0].rooms.filter((x) => ids.includes(x.id)).flatMap((x) => x.polygon);
+    const floor = this._plan.floors.find((f) => f.id === this._cfg.floor) ?? this._plan.floors[0];
+    const pts: Pt[] = floor.rooms.filter((x) => ids.includes(x.id)).flatMap((x) => x.polygon);
     if (!pts.length) return undefined;
     const pad = this._cfg.padding ?? 1;
     const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
@@ -75,11 +82,13 @@ export class CasitaPlanCard extends LitElement {
 
   protected render() {
     if (!this._cfg) return nothing;
-    const people = this._tracks.tracks.filter((t) => t.confirmed).length;
+    const fid = this._plan?.floors.find((f) => f.id === this._cfg.floor)?.id ?? this._plan?.floors[0]?.id;
+    const people = this._tracks.tracks.filter((t) => t.confirmed && (!t.floor || t.floor === fid)).length;
+    const bgStyle = this._cfg.background ? `--casita-plan-bg:${this._cfg.background};` : "";
     return html`<ha-card .header=${this._cfg.title}>
-      <div class="wrap" style=${`height:${this._cfg.height ?? "420px"}`}>
+      <div class="wrap" style=${`height:${this._cfg.height ?? "420px"};${bgStyle}`}>
         <casita-plan-view .hass=${this.hass} .plan=${this._plan} .tracks=${this._tracks} .layers=${this.layers()} .bgUrl=${this._bg}
-          .region=${this.region()}></casita-plan-view>
+          .region=${this.region()} .floorId=${fid}></casita-plan-view>
         ${this._cfg.show_people_count !== false && people ? html`<div class="count">${people} ${people === 1 ? "person" : "people"}</div>` : nothing}
       </div>
     </ha-card>`;

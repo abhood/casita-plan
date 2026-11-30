@@ -164,7 +164,7 @@ export function roomFromWalls(seed: Pt, walls: { a: Pt; b: Pt; thickness: number
     const gy0 = Math.max(0, Math.floor((Math.min(w.a[1], w.b[1]) - r - y0) / cell) - 1);
     const gy1 = Math.min(H - 1, Math.ceil((Math.max(w.a[1], w.b[1]) + r - y0) / cell) + 1);
     for (let gy = gy0; gy <= gy1; gy++) for (let gx = gx0; gx <= gx1; gx++) {
-      if (distToSegment([x0 + (gx + 0.5) * cell, y0 + (gy + 0.5) * cell], w.a, w.b) <= r + cell * 0.5) blocked[gy * W + gx] = 1;
+      if (distToSegment([x0 + (gx + 0.5) * cell, y0 + (gy + 0.5) * cell], w.a, w.b) <= r + cell * 0.25) blocked[gy * W + gx] = 1;
     }
   }
   const sx = Math.floor((seed[0] - x0) / cell), sy = Math.floor((seed[1] - y0) / cell);

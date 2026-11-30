@@ -53,16 +53,27 @@ def test_detection_through_wall_is_rejected():
 
 
 def test_track_expires_without_presence_but_holds_with_it():
+    # (38, 20): in the living room, clear of the couch zone (whose hold_s would keep the track)
     tr = tracker()
     for k in range(4):
-        tr.update(0.2 * (k + 1), {"radar_living": [seen_by(tr, "radar_living", 28, 26)]})
+        tr.update(0.2 * (k + 1), {"radar_living": [seen_by(tr, "radar_living", 38, 20)]})
     tr.update(4.0, {"radar_living": []})
     assert tr.tracks == []
     tr2 = tracker()
     for k in range(4):
-        tr2.update(0.2 * (k + 1), {"radar_living": [seen_by(tr2, "radar_living", 28, 26)]})
+        tr2.update(0.2 * (k + 1), {"radar_living": [seen_by(tr2, "radar_living", 38, 20)]})
     tr2.update(20.0, {"radar_living": []}, present_rooms={"living"})
     assert len(tr2.tracks) == 1
+
+
+def test_zone_hold_keeps_a_still_person():
+    tr = tracker()           # the demo couch zone has hold_s: 20
+    for k in range(4):
+        tr.update(0.2 * (k + 1), {"radar_living": [seen_by(tr, "radar_living", 28, 26)]})
+    tr.update(10.0, {"radar_living": []})
+    assert len(tr.tracks) == 1 and "couch" in tr.tracks[0].zones
+    tr.update(25.0, {"radar_living": []})
+    assert tr.tracks == []
 
 
 def test_two_people_two_tracks():

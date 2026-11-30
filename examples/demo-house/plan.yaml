@@ -303,7 +303,104 @@ floors:
     finish: black
     glass: seeded
     managed_by: script:demo
-  objects: []
+  objects:
+  - id: master_bed
+    type: bed
+    at: [6.5, 7.0]
+    rotate: 90
+    w: 5
+    d: 6.7
+    managed_by: script:demo
+  - id: bedroom_bed
+    type: bed
+    at: [5.0, 27.0]
+    rotate: 90
+    w: 3.3
+    d: 6.3
+    managed_by: script:demo
+  - id: bedroom_desk
+    type: desk
+    at: [11.5, 29.8]
+    rotate: 0.0
+    w: 4
+    d: 2
+    managed_by: script:demo
+  - id: bath_tub
+    type: tub
+    at: [8.2, 20.3]
+    rotate: 0.0
+    w: 5
+    d: 2.6
+    managed_by: script:demo
+  - id: bath_toilet
+    type: toilet
+    at: [10.0, 15.6]
+    rotate: 0
+    managed_by: script:demo
+  - id: dining_table_obj
+    type: table
+    at: [24.0, 7.5]
+    rotate: 0.0
+    w: 6
+    d: 3.5
+    managed_by: script:demo
+  - id: kitchen_island
+    type: island
+    at: [37.0, 8.5]
+    rotate: 0.0
+    w: 7
+    d: 3
+    managed_by: script:demo
+  - id: kitchen_counter
+    type: counter
+    at: [37.0, 1.6]
+    rotate: 0.0
+    w: 12.5
+    d: 2
+    managed_by: script:demo
+  - id: kitchen_range
+    type: range
+    at: [40.5, 1.7]
+    rotate: 0.0
+    managed_by: script:demo
+  - id: kitchen_fridge
+    type: fridge
+    at: [42.2, 11.0]
+    rotate: 90
+    w: 2.6
+    d: 3
+    managed_by: script:demo
+  - id: living_rug
+    type: rug
+    at: [29.0, 25.8]
+    rotate: 0.0
+    w: 10
+    d: 6.5
+    managed_by: script:demo
+  - id: living_sofa
+    type: sofa
+    at: [29.0, 26.2]
+    rotate: 180
+    w: 9
+    d: 3.2
+    managed_by: script:demo
+  - id: living_tv
+    type: tv
+    at: [29.0, 21.2]
+    rotate: 0.0
+    w: 5
+    d: 0.4
+    managed_by: script:demo
+  - id: living_chair
+    type: chair
+    at: [38.5, 23.0]
+    rotate: 270
+    managed_by: script:demo
+  - id: living_plant
+    type: plant
+    at: [42.3, 15.2]
+    rotate: 0.0
+    managed_by: script:demo
   sensors:
   - id: radar_living
     kind: ld2450
@@ -374,16 +471,20 @@ floors:
     kind: zone
     name: Couch
     polygon: [[22.0, 24.0], [36.0, 24.0], [36.0, 27.5], [22.0, 27.5]]
+    min_dwell_s: 5
+    hold_s: 20
     managed_by: script:demo
   - id: dining_table
     kind: zone
     name: Dining Table
     polygon: [[20.5, 4.5], [27.5, 4.5], [27.5, 10.5], [20.5, 10.5]]
+    min_dwell_s: 10
     managed_by: script:demo
   - id: living_fan_ignore
     kind: ignore
     name: Living fan
     polygon: [[27.0, 21.0], [31.0, 21.0], [31.0, 25.0], [27.0, 25.0]]
+    active_when: fan.living_fan
     managed_by: script:demo
   labels:
   - id: label_porch
@@ -416,3 +517,6 @@ floors:
     progress: sensor.washer_progress
     remaining: sensor.washer_remaining
     managed_by: script:demo
+people:
+- name: Alex
+  entity: sensor.alex_phone_area
