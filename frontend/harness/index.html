@@ -26,7 +26,15 @@ const states = {
   "binary_sensor.robot_problem": S("off"),
   "binary_sensor.washer_running": S("on"), "sensor.washer_progress": S("40",{unit_of_measurement:"%"}),
   "sensor.washer_remaining": S("38",{unit_of_measurement:"min"}),
+  "media_player.living_tv": S("playing",{device_class:"tv",media_title:"Nature documentary",app_name:"Streaming",volume_level:0.3,
+    friendly_name:"Living TV",source_list:["HDMI 1","Streaming"],source:"Streaming"}),
+  "sensor.living_temperature": S("71.4",{unit_of_measurement:"°F",device_class:"temperature"}),
+  "sensor.bedroom_co2": S("1180",{unit_of_measurement:"ppm",device_class:"carbon_dioxide"}),
+  "binary_sensor.hall_smoke": S("off"), "sensor.hall_smoke_battery": S("88",{unit_of_measurement:"%"}),
+  "binary_sensor.bath_leak": S(qs.has("leak") ? "on" : "off"),
+  "cover.living_blinds": S("open",{current_position:60,current_tilt_position:50,friendly_name:"Living blinds"}),
 };
+if (qs.has("catalog")) (await import("./catalog.js")).buildCatalog(plan, states);
 for (const l of plan.floors[0].lights) if (l.entity && !states[l.entity]) states[l.entity] = {state:"off",attributes:{friendly_name:l.id}};
 for (const [k, v] of Object.entries(states)) v.entity_id = k;
 let t = 0;
@@ -52,7 +60,11 @@ const hass = { states, user:{is_admin:true}, language: qs.get("lang") || "en", l
   callService: async (...a) => console.log("service", a),
   connection: { subscribeMessage: async (cb, m) => { if (m.type==="casita_plan/tracks/subscribe") { cb(tracksMsg()); setInterval(()=>{t+=0.2; cb(tracksMsg());},200);} return async()=>{}; } } };
 const el = document.createElement(qs.get("el") || "casita-plan-panel");
-if (qs.get("el")==="casita-plan-card") { el.setConfig({type:"custom:casita-plan-card", region: qs.get("region")||"living", height:"600px", title:"Living"}); }
+if (qs.get("el")==="casita-plan-card") { const rg = qs.get("region")||"living";
+  // ?catalog&region=devices[&x=x0,x1]: frame the catalogue's device widgets (optionally only x0..x1)
+  const devRegion = () => { const d = plan.catalogDevices; if (!qs.get("x")) return d; const [x0, x1] = qs.get("x").split(",").map(Number);
+    return [x0, d[1], x1, d[1] + (x1 - x0) * 0.4]; };
+  el.setConfig({type:"custom:casita-plan-card", region: rg === "devices" ? devRegion() : rg.includes(",") ? rg.split(",").map(Number) : rg, height:"600px", title:"Living"}); }
 if (qs.get("w")) { el.style.width = qs.get("w")+"px"; el.style.height = (qs.get("h")||"800")+"px"; el.style.display = "block"; }
 el.hass = hass; document.body.appendChild(el);
 if (qs.get("tap")) setTimeout(()=>{ const v = el.shadowRoot.querySelector("casita-plan-view") ?? el.shadowRoot.querySelector("ha-card casita-plan-view"); const t = v.shadowRoot.querySelector(`[data-pop="${qs.get("tap")}"]`);

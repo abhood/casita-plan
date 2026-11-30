@@ -26,6 +26,8 @@ export type Tool = "select" | "pan" | "add-radar" | "add-presence" | "add-light"
   "add-zone" | "add-ignore" | "add-room" | "add-device" | "add-opening" | "add-object" | "measure" | "auto-room" | "bg-scale" |
   "calibrate";
 
+/** Opening kinds drawn with a swing: the tool gives them a hinge and swing_to, so "Flip swing side" works. */
+const SWINGING = new Set<string>(["door", "double_door", "french_door", "dutch_door", "gate", "casement"]);
 /** What a tap on a [data-*] element does (see activate). */
 const TAP_SEL = "[data-nav],[data-tap],[data-call],[data-pop],[data-bump]";
 
@@ -541,7 +543,7 @@ export class CasitaPlanView extends LitElement {
         this.pending = [];
         if (dist(a, q) < 0.5) { this.requestUpdate(); return; }
         const item: any = { id: this.uniqueId(this.openingKind), kind: this.openingKind, a, b: q };
-        if (this.openingKind === "door") {
+        if (SWINGING.has(this.openingKind)) {
           // hinge at the first end, swinging 90 degrees to the left of a -> b (flip it in the inspector)
           const L = dist(a, q), n: Pt = [-(q[1] - a[1]) / L, (q[0] - a[0]) / L];
           item.hinge = a;
@@ -578,6 +580,9 @@ export class CasitaPlanView extends LitElement {
         const item: any = { id: this.uniqueId(k), kind: k, at: p };
         if (k === "thermostat") item.variant = "simple";
         if (k === "appliance") item.type = "washer";
+        if (k === "reading") item.sensor_type = "auto";
+        if (k === "alarm") item.alarm_type = "smoke";
+        if (k === "cover") { item.length = 3; item.cover_type = "blind"; }
         if (k === "energy") item.variant = "full";
         created = { coll: "devices", item };
         break;
@@ -740,7 +745,69 @@ export class CasitaPlanView extends LitElement {
     const L = Math.hypot(dx, dy) || 1;
     const n: Pt = [-dy / L, dx / L];
     let body: SVGTemplateResult;
-    if (o.kind === "window") {
+    const u: Pt = [dx / L, dy / L];
+    // which side of the wall leaves swing to (the swing_to side, else the left of a -> b)
+    const side = o.swing_to ? Math.sign((o.swing_to[0] - o.a[0]) * n[0] + (o.swing_to[1] - o.a[1]) * n[1]) || 1 : 1;
+    const at = (p: Pt, t: number, k: number): Pt => [p[0] + u[0] * t + n[0] * k, p[1] + u[1] * t + n[1] * k];
+    const xy = (p: Pt) => `${p[0]},${p[1]}`;
+    const showOpen = o.entity ? open : true;
+    /** a leaf hinged at `h`, `len` long, lying toward `dir` (+1 = toward b) when closed, swung 90° to `side` when shown open */
+    const leaf = (h: Pt, dir: number, len: number, color = col, dash?: string, swing = showOpen) => {
+      const closed = at(h, dir * len, 0), opened = at(h, 0, side * len);
+      const sweep = dir * side > 0 ? 1 : 0;
+      const end = swing ? opened : closed;
+      return svg`<path d=${`M${xy(closed)}A${len},${len} 0 0 ${sweep} ${xy(opened)}`} stroke=${color} stroke-opacity=${open ? 0.9 : 0.45}
+          stroke-width="0.04" fill="none"></path>
+        <path d=${`M${xy(h)}L${xy(end)}`} stroke=${color} stroke-width=${open ? 0.12 : 0.09} stroke-linecap="round"
+          stroke-dasharray=${dash ?? nothing}></path>`;
+    };
+    const winLines = (glass = open ? OPEN : GLASS) => {
+      const off = (k: number): string => `M${xy(at(o.a, 0, k))}L${xy(at(o.b, 0, k))}`;
+      return svg`<path d=${off(-0.25) + off(0.25)} stroke=${WALL} stroke-width="0.06" fill="none"></path>
+        <path d=${off(0)} stroke=${glass} stroke-width="0.14" fill="none"></path>`;
+    };
+    if (o.kind === "double_door" || o.kind === "french_door") {
+      const c = o.kind === "french_door" && !open ? GLASS : col;
+      body = svg`${leaf(o.a, 1, L / 2, c)}${leaf(o.b, -1, L / 2, c)}`;
+    } else if (o.kind === "dutch_door") {
+      // a door split in two: the top half can open alone (drawn as a second, shorter leaf)
+      body = svg`${leaf(o.a, 1, L, col)}<path d=${`M${xy(at(o.a, L * 0.15, 0))}L${xy(at(o.a, L * 0.85, 0))}`} stroke=${WALL}
+        stroke-width="0.05" stroke-dasharray="0.08 0.08"></path>`;
+    } else if (o.kind === "gate") {
+      body = leaf(o.a, 1, L, open ? OPEN : "#b08a5a", "0.1 0.07");
+    } else if (o.kind === "casement") {
+      body = svg`${winLines()}${o.entity && !open ? nothing : svg`<g opacity=${o.entity ? 1 : 0.5}>${L > 3 ? svg`${leaf(o.a, 1, L / 2, col, undefined, true)}${leaf(o.b, -1, L / 2, col, undefined, true)}`
+        : leaf(o.a, 1, L, col, undefined, true)}</g>`}`;
+    } else if (o.kind === "bay_window") {
+      // three glazed faces projecting out from the wall to the swing side (1.5 ft deep, angled 45°)
+      const dpt = Math.min(2, L * 0.3) * side;
+      const q: Pt[] = [o.a, at(o.a, Math.abs(dpt), dpt), at(o.b, -Math.abs(dpt), dpt), o.b];
+      body = svg`<polyline points=${q.map(xy).join(" ")} fill="none" stroke=${WALL} stroke-width="0.22" stroke-linejoin="round"></polyline>
+        <polyline points=${q.map(xy).join(" ")} fill="none" stroke=${open ? OPEN : GLASS} stroke-width="0.1" stroke-linejoin="round"></polyline>`;
+    } else if (o.kind === "pocket_door") {
+      // the leaf slides into a pocket inside the wall beyond end a
+      const slide = showOpen && o.entity ? L - 0.15 : 0;
+      body = svg`<polygon points=${pts(segmentRect(at(o.a, -L, 0), o.a, 0.3))} fill="none" stroke=${WALL} stroke-width="0.03"
+          stroke-dasharray="0.12 0.08" opacity="0.7"></polygon>
+        <polygon points=${pts(segmentRect(at(o.a, -slide, 0), at(o.b, -slide, 0), 0.1))} fill=${open ? OPEN : "#d7dde5"} stroke=${col}
+          stroke-width="0.03"></polygon>`;
+    } else if (o.kind === "bifold") {
+      // panels fold in pairs to the jambs; closed they lie almost flat across the opening
+      const pairs = L > 3.5 ? 2 : 1, pw = L / (pairs * 2);
+      const zig = (from: Pt, dir: number, folded: boolean): string => {
+        const step = folded ? 0.12 : pw, depth = folded ? pw * 0.95 : 0.09;
+        return [from, at(from, dir * step, side * depth), at(from, dir * step * 2, 0)].map(xy).join(" ");
+      };
+      const folded = showOpen && !!o.entity;
+      const c = open ? OPEN : "#d7dde5";
+      body = svg`<polyline points=${zig(o.a, 1, folded)} fill="none" stroke=${c} stroke-width="0.09" stroke-linejoin="round"></polyline>
+        ${pairs === 2 ? svg`<polyline points=${zig(o.b, -1, folded)} fill="none" stroke=${c} stroke-width="0.09" stroke-linejoin="round"></polyline>` : nothing}`;
+    } else if (o.kind === "bypass") {
+      // two panels on two tracks (closet doors); open: the front panel slides over the back one
+      const slide = open ? L / 2 - 0.15 : 0, c = open ? OPEN : "#d7dde5";
+      body = svg`<path d=${`M${xy(at(o.a, 0, -0.08))}L${xy(at(o.a, L / 2 + 0.15, -0.08))}`} stroke="#c3ccd7" stroke-width="0.1"></path>
+        <path d=${`M${xy(at(o.a, L / 2 - 0.15 - slide, 0.08))}L${xy(at(o.a, L - slide, 0.08))}`} stroke=${c} stroke-width="0.1"></path>`;
+    } else if (o.kind === "window") {
       const off = (k: number): string => `M${o.a[0] + n[0] * k},${o.a[1] + n[1] * k}L${o.b[0] + n[0] * k},${o.b[1] + n[1] * k}`;
       body = svg`<path d=${off(-0.25) + off(0.25)} stroke=${WALL} stroke-width="0.06" fill="none"></path>
         <path d=${off(0)} stroke=${open ? OPEN : GLASS} stroke-width="0.14" fill="none"></path>`;
@@ -1170,6 +1237,11 @@ export class CasitaPlanView extends LitElement {
     .device [data-tap], .device [data-pop], .device [data-call], .device [data-bump], .alert[data-tap] { cursor: pointer; }
     .device.sel > * { filter: drop-shadow(0 0 0.15px #42a5f5); }
     .breathe { animation: breathe 2.4s ease-in-out infinite; }
+    .alarm-on { animation: alarmflash 1s ease-in-out infinite; }
+    @keyframes alarmflash { 50% { opacity: 0.05; } }
+    .eq rect { animation: eq 0.9s ease-in-out infinite alternate; transform-box: fill-box; transform-origin: bottom; }
+    .eq rect:nth-child(2) { animation-delay: -0.3s; } .eq rect:nth-child(3) { animation-delay: -0.6s; }
+    @keyframes eq { to { transform: scaleY(0.35); } }
     @keyframes breathe { 50% { stroke-opacity: 0.45; } }
     .spin-slow { animation: spin 6s linear infinite; transform-box: fill-box; transform-origin: center; }
     .indeterminate { animation: slide 1.4s ease-in-out infinite alternate; }

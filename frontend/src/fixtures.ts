@@ -119,6 +119,38 @@ function hex(c: string): number[] | undefined {
   return r ? [Number(r[1]), Number(r[2]), Number(r[3])] : undefined;
 }
 
+const clampInt = (v: unknown, lo: number, hi: number, d: number): number => Math.max(lo, Math.min(hi, Math.round(Number(v)) || d));
+const shadeParam = (d: string): ParamDef => ({ key: "shade", label: "Shade", type: "select", default: d,
+  options: Object.entries(SHADES).map(([k, v]) => [k, v.name]) });
+const bladeShapeParam: ParamDef = { key: "blade_shape", label: "Blade shape", type: "select", default: "paddle",
+  options: [["paddle", "Paddle"], ["leaf", "Palm leaf"], ["propeller", "Propeller"], ["aero", "Long aerofoil"]] };
+const bladeFinishParam = (d: string): ParamDef => ({ key: "blade_finish", label: "Blade finish", type: "select", default: d,
+  options: Object.entries(BLADES).map(([k, v]) => [k, v.name]) });
+
+/** n fan blades from radius hub to Rb. Paddle keeps the original fixed widths; the other shapes scale with the fan. */
+function fanBlades(n: number, Rb: number, shape: string, b: Palette, hub = 0.4): SVGTemplateResult {
+  const k = Math.max(0.25, Rb / 2.1);
+  return svg`${[...Array(n).keys()].map((i) => {
+    const a = ((i * (360 / n) + 18) * Math.PI) / 180;
+    const u: Pt = [Math.cos(a), Math.sin(a)], v: Pt = [-u[1], u[0]];
+    const at = (r: number, w: number): Pt => [r * u[0] + w * v[0], r * u[1] + w * v[1]];
+    let pts: Pt[];
+    if (shape === "leaf") {
+      pts = [at(hub, 0.06 * k), at(hub + (Rb - hub) * 0.4, 0.3 * k), at(hub + (Rb - hub) * 0.78, 0.25 * k), at(Rb, 0),
+        at(hub + (Rb - hub) * 0.78, -0.21 * k), at(hub + (Rb - hub) * 0.4, -0.26 * k), at(hub, -0.06 * k)];
+    } else if (shape === "propeller") {
+      pts = [at(hub, 0.12 * k), at(hub + (Rb - hub) * 0.5, 0.34 * k), at(hub + (Rb - hub) * 0.9, 0.22 * k), at(Rb, 0.02 * k),
+        at(hub + (Rb - hub) * 0.88, -0.1 * k), at(hub + (Rb - hub) * 0.45, -0.09 * k), at(hub, -0.1 * k)];
+    } else if (shape === "aero") {
+      pts = [at(hub, 0.09 * k), at(Rb, 0.07 * k), at(Rb, -0.07 * k), at(hub, -0.09 * k)];
+    } else {
+      const w0 = 0.13, w1 = n > 5 ? 0.17 : 0.21;
+      pts = [at(hub, w0), at(Rb, w1), at(Rb, -w1), at(hub, -w0)];
+    }
+    return svg`${P(pts, b.base, b.edge, Math.min(0.035, Rb * 0.03), "blade")}${L(at(hub + 0.1 * k, 0), at(Rb - 0.12 * k, 0), b.hi, Math.min(0.02, Rb * 0.02), 0.55)}`;
+  })}`;
+}
+
 const shapeParam: ParamDef = { key: "shape", label: "Glass shape", type: "select", default: "globe",
   options: [["globe", "Globe"], ["cone", "Cone / shade"], ["bell", "Bell"], ["candle", "Candle"]] };
 
@@ -262,22 +294,10 @@ const M: FixtureModel[] = [
     id: "fan", name: "Ceiling fan", category: "Fans", kind: "fan", size: 4.25, finish: "orb", glass: "opal", glow: 7, usesGlass: true,
     params: [
       { key: "blades", label: "Blades", type: "int", min: 3, max: 8, default: 5 },
-      { key: "blade_finish", label: "Blade finish", type: "select", default: "walnut", options: Object.entries(BLADES).map(([k, v]) => [k, v.name]) },
+      bladeFinishParam("walnut"), bladeShapeParam,
       { key: "light_kit", label: "Light kit", type: "select", default: "yes", options: [["yes", "Light kit"], ["no", "No light"]] },
     ],
-    blades: (o) => {
-      const n = Math.max(3, Math.min(8, Number(o.p.blades) || 5));
-      const b = BLADES[o.p.blade_finish] ?? BLADES.walnut;
-      const Rb = Math.max(1.4, o.size / 2);
-      return svg`${[...Array(n).keys()].map((k) => {
-        const a = ((k * (360 / n) + 18) * Math.PI) / 180;
-        const u: Pt = [Math.cos(a), Math.sin(a)], v: Pt = [-u[1], u[0]];
-        const w0 = 0.13, w1 = n > 5 ? 0.17 : 0.21;
-        const pts: Pt[] = [[0.4 * u[0] + w0 * v[0], 0.4 * u[1] + w0 * v[1]], [Rb * u[0] + w1 * v[0], Rb * u[1] + w1 * v[1]],
-          [Rb * u[0] - w1 * v[0], Rb * u[1] - w1 * v[1]], [0.4 * u[0] - w0 * v[0], 0.4 * u[1] - w0 * v[1]]];
-        return svg`${P(pts, b.base, b.edge, 0.035, "blade")}${L([0.5 * u[0], 0.5 * u[1]], [(Rb - 0.12) * u[0], (Rb - 0.12) * u[1]], b.hi, 0.02, 0.55)}`;
-      })}`;
-    },
+    blades: (o) => fanBlades(clampInt(o.p.blades, 3, 8, 5), Math.max(1.4, o.size / 2), String(o.p.blade_shape), BLADES[o.p.blade_finish] ?? BLADES.walnut),
     draw: (o) => {
       const g = lit(o);
       const f = o.finish;
@@ -384,6 +404,295 @@ const M: FixtureModel[] = [
     draw: (o) => thumbPath(o) },
   { id: "led_strip", name: "LED strip / under-cabinet", category: "Strings & strips", kind: "path", size: 0.1, finish: "white", glow: 1.4,
     draw: (o) => thumbPath(o) },
+  // ---------------------------------------------------------------- more ceiling
+  {
+    id: "track", name: "Track light", category: "Ceiling", kind: "light", size: 4, finish: "black", glow: 5,
+    params: [{ key: "heads", label: "Heads", type: "int", min: 1, max: 8, default: 4 }],
+    draw: (o) => {
+      const n = clampInt(o.p.heads, 1, 8, 4), h = o.size / 2, f = o.finish, g = lit(o, GLASSES.clear);
+      const xs = n === 1 ? [0] : [...Array(n).keys()].map((i) => -h + 0.3 + ((o.size - 0.6) * i) / (n - 1));
+      return svg`${R(-h, -0.06, o.size, 0.12, 0.04, f.base, f.edge, 0.02)}
+        ${xs.map((x, i) => { const dy = i % 2 ? 0.17 : -0.17; return svg`${L([x, 0], [x, dy], f.base, 0.07)}${C(x, dy, 0.14, f.base, f.edge, 0.025)}
+          ${C(x, dy, 0.08, g.base, g.edge, 0.015)}`; })}`;
+    },
+    box: (o) => o.size * 0.55,
+  },
+  {
+    id: "panel", name: "LED panel / troffer", category: "Ceiling", kind: "light", size: 2, finish: "white", glow: 6,
+    params: [{ key: "depth", label: "Length ft", type: "number", min: 0.5, max: 8, step: 0.25, default: 4 }],
+    draw: (o) => {
+      const w = o.size, d = Number(o.p.depth) || 4, g = lit(o, GLASSES.white);
+      return svg`${R(-w / 2 + 0.04, -d / 2 + 0.06, w, d, 0.05, "black")}${R(-w / 2, -d / 2, w, d, 0.05, o.finish.base, o.finish.edge, 0.04)}
+        ${R(-w / 2 + 0.12, -d / 2 + 0.12, w - 0.24, d - 0.24, 0.03, g.base, g.edge, 0.02)}
+        ${L([-w / 2 + 0.12, -d / 6], [w / 2 - 0.12, -d / 6], o.finish.edge, 0.025, 0.6)}${L([-w / 2 + 0.12, d / 6], [w / 2 - 0.12, d / 6], o.finish.edge, 0.025, 0.6)}`;
+    },
+    box: (o) => Math.max(o.size, Number(o.p.depth) || 4) * 0.6,
+  },
+  {
+    id: "flush_crystal", name: "Crystal flush mount", category: "Ceiling", kind: "light", size: 1.3, finish: "brushed", glow: 6,
+    draw: (o) => {
+      const r = o.size / 2, c = o.on ? o.color : "#e8eef6";
+      return svg`${shadow(r)}${C(0, 0, r, o.finish.base, o.finish.edge, r * 0.05)}
+        ${[0.85, 0.65, 0.45].map((k, i) => svg`<circle r=${r * k} fill=${i % 2 ? "#ffffff" : c} fill-opacity=${o.on ? 0.9 : 0.75}
+          stroke="#cfd9e4" stroke-width=${r * 0.03} stroke-dasharray=${`${r * 0.08} ${r * 0.05}`}></circle>`)}
+        ${C(0, 0, r * 0.2, o.on ? "#fffdf6" : "#f5f8fb", "#b8c4d1", r * 0.03)}`;
+    },
+  },
+  {
+    id: "skylight", name: "Skylight / light tube", category: "Ceiling", kind: "light", size: 1.6, finish: "white", glow: 7,
+    params: [{ key: "round", label: "Shape", type: "select", default: "square", options: [["square", "Square"], ["round", "Round (tube)"]] }],
+    draw: (o) => {
+      const r = o.size / 2, sky = o.on ? o.color : "#a9c7e3";
+      return o.p.round === "round"
+        ? svg`${C(0, 0, r, o.finish.base, o.finish.edge, r * 0.08)}${C(0, 0, r * 0.78, sky, "#e8f2fb", r * 0.04)}${C(-r * 0.25, -r * 0.25, r * 0.18, "#ffffff")}`
+        : svg`${R(-r, -r, 2 * r, 2 * r, r * 0.06, o.finish.base, o.finish.edge, r * 0.06)}${R(-r * 0.8, -r * 0.8, r * 1.6, r * 1.6, r * 0.04, sky, "#e8f2fb", r * 0.03)}
+          ${L([-r * 0.8, r * 0.8], [r * 0.8, -r * 0.8], "#ffffff", r * 0.05, 0.6)}`;
+    },
+  },
+  // ---------------------------------------------------------------- more pendants
+  {
+    id: "ring", name: "LED ring / halo", category: "Pendants & chandeliers", kind: "light", size: 2.2, finish: "black", glow: 7,
+    params: [{ key: "rings", label: "Rings", type: "int", min: 1, max: 3, default: 1 }],
+    draw: (o) => {
+      const r = o.size / 2, n = clampInt(o.p.rings, 1, 3, 1), c = o.on ? o.color : "#dfe4ea";
+      return svg`${[...Array(n).keys()].map((i) => { const rr = r * (1 - i * 0.28); return svg`<circle r=${rr} fill="none" stroke=${o.finish.base} stroke-width=${0.16}></circle>
+        <circle r=${rr} fill="none" stroke=${c} stroke-width="0.08"></circle>`; })}
+        ${[0, 120, 240].map((a) => { const t = (a * Math.PI) / 180; return C(r * Math.cos(t), r * Math.sin(t), 0.05, o.finish.edge); })}`;
+    },
+  },
+  {
+    id: "sputnik", name: "Sputnik chandelier", category: "Pendants & chandeliers", kind: "light", size: 2.6, finish: "brass", glass: "clear", glow: 8, usesGlass: true,
+    params: [{ key: "arms", label: "Lights", type: "int", min: 6, max: 30, default: 12 }],
+    draw: (o) => {
+      const n = clampInt(o.p.arms, 6, 30, 12), r = o.size / 2, f = o.finish, g = lit(o);
+      const arms = [...Array(n).keys()].map((i) => { const a = (i * 2.399963) % (2 * Math.PI); const rr = r * (0.55 + 0.4 * ((i * 7) % 5) / 4); return [rr * Math.cos(a), rr * Math.sin(a)] as Pt; });
+      return svg`${arms.map((q) => L([0, 0], q, f.base, 0.035))}${arms.map((q) => svg`${C(q[0], q[1], 0.11, g.base, g.edge, 0.02)}${C(q[0] - 0.03, q[1] - 0.03, 0.03, g.hi)}`)}
+        ${C(0, 0, 0.2, f.base, f.edge, 0.03)}`;
+    },
+  },
+  {
+    id: "cage_pendant", name: "Cage pendant", category: "Pendants & chandeliers", kind: "light", size: 0.8, finish: "black", glass: "seeded", glow: 5, usesGlass: true,
+    draw: (o) => {
+      const r = o.size / 2, f = o.finish, g = lit(o);
+      return svg`${C(0, 0, r * 0.42, g.base, g.edge, r * 0.04)}${C(-r * 0.12, -r * 0.12, r * 0.1, g.hi)}
+        <circle r=${r} fill="none" stroke=${f.base} stroke-width=${r * 0.08}></circle>
+        ${[0, 45, 90, 135].map((a) => { const t = (a * Math.PI) / 180; return L([r * Math.cos(t), r * Math.sin(t)], [-r * Math.cos(t), -r * Math.sin(t)], f.base, r * 0.05); })}
+        ${C(0, 0, r * 0.14, f.base, f.edge, r * 0.03)}`;
+    },
+  },
+  {
+    id: "lantern_pendant", name: "Lantern pendant", category: "Pendants & chandeliers", kind: "light", size: 1.4, finish: "black", glass: "clear", glow: 6, usesGlass: true,
+    draw: (o) => {
+      const r = o.size / 2, f = o.finish, g = lit(o);
+      return svg`${shadow(r)}${R(-r, -r, 2 * r, 2 * r, r * 0.08, f.base, f.edge, r * 0.05)}${R(-r * 0.82, -r * 0.82, r * 1.64, r * 1.64, r * 0.04, g.base, g.edge, r * 0.03)}
+        ${L([-r, 0], [r, 0], f.base, r * 0.07)}${L([0, -r], [0, r], f.base, r * 0.07)}${C(0, 0, r * 0.22, o.on ? g.hi : f.base, f.edge, r * 0.04)}`;
+    },
+  },
+  {
+    id: "drum_pendant", name: "Drum pendant", category: "Pendants & chandeliers", kind: "light", size: 2, finish: "brushed", glow: 7,
+    params: [shadeParam("linen")],
+    draw: (o) => {
+      const r = o.size / 2, s = SHADES[o.p.shade] ?? SHADES.linen;
+      return svg`${shadow(r)}${C(0, 0, r, s.base, s.edge, r * 0.04)}${C(0, 0, r * 0.9, o.on ? o.color : s.hi)}
+        ${[0, 120, 240].map((a) => { const t = (a * Math.PI) / 180; return L([0, 0], [r * 0.9 * Math.cos(t), r * 0.9 * Math.sin(t)], o.finish.base, r * 0.03); })}
+        ${C(0, 0, r * 0.12, o.finish.base, o.finish.edge, r * 0.03)}`;
+    },
+  },
+  {
+    id: "linear_pendant", name: "Linear / island pendants", category: "Pendants & chandeliers", kind: "light", size: 6, finish: "black", glass: "opal", glow: 6, usesGlass: true,
+    params: [{ key: "count", label: "Pendants", type: "int", min: 1, max: 8, default: 3 },
+      { key: "style", label: "Pendant", type: "select", default: "dome", options: [["dome", "Metal dome"], ["globe", "Globe"], ["bar", "One LED bar"]] }],
+    draw: (o) => {
+      const n = clampInt(o.p.count, 1, 8, 3), h = o.size / 2, f = o.finish;
+      if (o.p.style === "bar") {
+        return svg`${R(-h + 0.04, -0.13, o.size, 0.3, 0.12, "black")}${R(-h, -0.17, o.size, 0.3, 0.12, f.base, f.edge, 0.03)}
+          ${R(-h + 0.1, -0.08, o.size - 0.2, 0.12, 0.06, o.on ? o.color : "#c9d0d8")}`;
+      }
+      const xs = n === 1 ? [0] : [...Array(n).keys()].map((i) => -h + 0.6 + ((o.size - 1.2) * i) / (n - 1));
+      const rr = Math.min(0.55, (o.size / n) * 0.36);
+      return svg`${L([-h, 0], [h, 0], f.base, 0.05, 0.6)}${xs.map((x) => o.p.style === "globe" ? globe(o, x, 0, rr / 1.18)
+        : svg`${o.on ? C(x, 0, rr * 1.04, o.color) : nothing}${C(x, 0, rr * 0.97, f.base, f.edge, rr * 0.05)}${C(x, 0, rr * 0.14, f.base, f.edge, rr * 0.05)}`)}`;
+    },
+    box: (o) => o.size * 0.55,
+  },
+  {
+    id: "cluster", name: "Multi-pendant cluster", category: "Pendants & chandeliers", kind: "light", size: 2.4, finish: "brass", glass: "opal", glow: 7, usesGlass: true,
+    params: [{ key: "count", label: "Pendants", type: "int", min: 3, max: 15, default: 7 }, shapeParam],
+    draw: (o) => {
+      const n = clampInt(o.p.count, 3, 15, 7), r = o.size / 2, gr = Math.min(0.28, r / Math.sqrt(n) * 0.75);
+      const pts: Pt[] = [...Array(n).keys()].map((i) => { const rr = (r - gr) * Math.sqrt((i + 0.5) / n), a = i * 2.399963; return [rr * Math.cos(a), rr * Math.sin(a)]; });
+      return svg`${C(0, 0, 0.22, o.finish.base, o.finish.edge, 0.03)}${pts.map((q) => globe(o, q[0], q[1], gr, o.p.shape))}`;
+    },
+  },
+  // ---------------------------------------------------------------- wall (indoor; 0 = wall to the north)
+  {
+    id: "sconce_shade", name: "Wall sconce with shade", category: "Wall", kind: "light", size: 0.7, finish: "brass", glow: 4,
+    params: [shadeParam("linen")],
+    draw: (o) => {
+      const w = o.size, s = SHADES[o.p.shade] ?? SHADES.linen;
+      return svg`${R(-0.09, -0.33, 0.18, 0.08, 0.02, o.finish.base, o.finish.edge, 0.02)}${L([0, -0.27], [0, -0.08], o.finish.base, 0.04)}
+        <path d=${`M${-w / 2},-0.1 A${w / 2},${w / 2} 0 0 0 ${w / 2},-0.1 Z`} fill=${s.base} stroke=${s.edge} stroke-width="0.03"></path>
+        <path d=${`M${-w * 0.36},-0.1 A${w * 0.36},${w * 0.36} 0 0 0 ${w * 0.36},-0.1 Z`} fill=${o.on ? o.color : s.hi}></path>`;
+    },
+  },
+  {
+    id: "sconce_cylinder", name: "Cylinder up/down sconce", category: "Wall", kind: "light", size: 0.4, finish: "white", glow: 4,
+    draw: (o) => {
+      const r = o.size / 2;
+      return svg`${R(-r * 0.9, -0.33, r * 1.8, 0.07, 0.02, o.finish.base, o.finish.edge, 0.02)}${C(0, -0.33 + r + 0.04, r, o.finish.base, o.finish.edge, r * 0.1)}
+        ${C(0, -0.33 + r + 0.04, r * 0.55, o.on ? o.color : "#c9d0d8")}`;
+    },
+  },
+  {
+    id: "swing_arm", name: "Swing-arm wall lamp", category: "Wall", kind: "light", size: 0.7, finish: "brass", glow: 4.5,
+    params: [shadeParam("cream"), { key: "reach", label: "Arm reach ft", type: "number", min: 0.5, max: 3, step: 0.1, default: 1.4 }],
+    draw: (o) => {
+      const r = o.size / 2, s = SHADES[o.p.shade] ?? SHADES.cream, reach = Number(o.p.reach) || 1.4;
+      return svg`${R(-0.1, -0.33, 0.2, 0.09, 0.02, o.finish.base, o.finish.edge, 0.02)}${L([0, -0.26], [0, -0.26 + reach], o.finish.base, 0.05)}
+        ${C(0, -0.26 + reach, r, s.base, s.edge, r * 0.08)}${C(0, -0.26 + reach, r * 0.6, o.on ? o.color : s.hi)}`;
+    },
+    box: (o) => Math.max(o.size, Number(o.p.reach) || 1.4) * 0.8,
+  },
+  {
+    id: "picture_light", name: "Picture light", category: "Wall", kind: "light", size: 1.5, finish: "brass", glow: 3,
+    draw: (o) => {
+      const w = o.size;
+      return svg`${R(-0.06, -0.33, 0.12, 0.08, 0.02, o.finish.base, o.finish.edge, 0.02)}${L([0, -0.26], [0, -0.08], o.finish.base, 0.035)}
+        ${R(-w / 2, -0.12, w, 0.13, 0.06, o.finish.base, o.finish.edge, 0.025)}${o.on ? R(-w / 2 + 0.05, -0.02, w - 0.1, 0.05, 0.02, o.color) : nothing}`;
+    },
+    box: (o) => o.size * 0.6,
+  },
+  {
+    id: "mirror_light", name: "Backlit mirror", category: "Wall", kind: "light", size: 3, finish: "white", glow: 4,
+    params: [{ key: "round", label: "Shape", type: "select", default: "rect", options: [["rect", "Rectangle"], ["round", "Round"]] }],
+    draw: (o) => {
+      const w = o.size, c = o.on ? o.color : "#8b97a5";
+      return svg`${R(-w / 2, -0.33, w, 0.12, o.p.round === "round" ? 0.06 : 0.01, "#b8cbe0", c, 0.05)}
+        ${o.on ? R(-w / 2 - 0.05, -0.21, w + 0.1, 0.04, 0.02, o.color) : nothing}`;
+    },
+    box: (o) => o.size * 0.6,
+  },
+  // ---------------------------------------------------------------- more lamps
+  {
+    id: "desk_lamp", name: "Desk / task lamp", category: "Lamps", kind: "light", size: 0.45, finish: "black", glow: 3.5,
+    draw: (o) => {
+      const f = o.finish, r = o.size / 2;
+      return svg`${C(-0.35, 0.35, 0.2, f.base, f.edge, 0.025)}${L([-0.35, 0.35], [-0.1, -0.05], f.base, 0.05)}${L([-0.1, -0.05], [0, 0], f.base, 0.05)}
+        ${C(0, 0, r, f.base, f.edge, r * 0.1)}${C(0, 0, r * 0.6, o.on ? o.color : "#c9d0d8")}`;
+    },
+    box: () => 0.7,
+  },
+  {
+    id: "tripod_lamp", name: "Tripod floor lamp", category: "Lamps", kind: "light", size: 1.5, finish: "black", glow: 5,
+    params: [shadeParam("white")],
+    draw: (o) => {
+      const r = o.size / 2, s = SHADES[o.p.shade] ?? SHADES.white, f = o.finish;
+      const legs = [90, 210, 330].map((a) => { const t = (a * Math.PI) / 180; return [r * 1.15 * Math.cos(t), r * 1.15 * Math.sin(t)] as Pt; });
+      return svg`${legs.map((q) => L([0, 0], q, f.base, 0.05))}${legs.map((q) => C(q[0], q[1], 0.05, f.edge))}
+        <circle r=${r} fill=${s.base} fill-opacity="0.9" stroke=${s.edge} stroke-width=${r * 0.06}></circle>${C(0, 0, r * 0.7, o.on ? o.color : s.hi)}`;
+    },
+    box: (o) => o.size * 0.7,
+  },
+  {
+    id: "torchiere", name: "Torchiere (uplight)", category: "Lamps", kind: "light", size: 1.2, finish: "brushed", glass: "opal", glow: 6, usesGlass: true,
+    draw: (o) => {
+      const r = o.size / 2, g = lit(o);
+      return svg`${shadow(r)}${C(0, 0, r, o.finish.base, o.finish.edge, r * 0.06)}${C(0, 0, r * 0.82, g.base, g.edge, r * 0.04)}
+        ${C(0, 0, r * 0.45, o.on ? g.hi : mix(g.base, "#000", 0.06))}`;
+    },
+  },
+  {
+    id: "bedside_pair", name: "Bedside lamps (pair)", category: "Lamps", kind: "light", size: 0.6, finish: "brass", glow: 4,
+    params: [shadeParam("cream"), { key: "gap", label: "Distance apart ft", type: "number", min: 2, max: 12, step: 0.25, default: 6.5 }],
+    draw: (o) => {
+      const r = o.size / 2, s = SHADES[o.p.shade] ?? SHADES.cream, g = (Number(o.p.gap) || 6.5) / 2;
+      return svg`${[-g, g].map((x) => svg`${C(x, 0, r, s.base, s.edge, r * 0.09)}${C(x, 0, r * 0.66, o.on ? o.color : s.hi)}
+        ${C(x, 0, r * 0.2, o.on ? "#fffaf0" : o.finish.base, o.finish.edge, r * 0.04)}`)}`;
+    },
+    box: (o) => (Number(o.p.gap) || 6.5) * 0.6,
+  },
+  // ---------------------------------------------------------------- more outdoor
+  {
+    id: "bollard", name: "Bollard / path light", category: "Outdoor", kind: "light", size: 0.5, finish: "black", glow: 3.5,
+    draw: (o) => {
+      const r = o.size / 2, f = o.finish;
+      return svg`${shadow(r)}${C(0, 0, r, f.base, f.edge, r * 0.1)}${C(0, 0, r * 0.62, o.on ? o.color : "#596270")}
+        ${[0, 60, 120].map((a) => { const t = (a * Math.PI) / 180; return L([r * 0.62 * Math.cos(t), r * 0.62 * Math.sin(t)], [-r * 0.62 * Math.cos(t), -r * 0.62 * Math.sin(t)], f.base, r * 0.12); })}
+        ${C(0, 0, r * 0.25, f.base)}`;
+    },
+  },
+  {
+    id: "post_lantern", name: "Post lantern", category: "Outdoor", kind: "light", size: 1, finish: "black", glass: "clear", glow: 7, usesGlass: true,
+    draw: (o) => {
+      const r = o.size / 2, f = o.finish, g = lit(o);
+      return svg`${shadow(r)}<polygon points=${[0, 1, 2, 3, 4, 5].map((i) => { const t = ((60 * i + 30) * Math.PI) / 180; return `${r * Math.cos(t)},${r * Math.sin(t)}`; }).join(" ")}
+          fill=${f.base} stroke=${f.edge} stroke-width=${r * 0.06}></polygon>
+        ${C(0, 0, r * 0.62, g.base, g.edge, r * 0.04)}${C(0, 0, r * 0.2, f.base, f.edge, r * 0.04)}`;
+    },
+  },
+  {
+    id: "landscape_spot", name: "Landscape spotlight", category: "Outdoor", kind: "light", size: 0.4, finish: "black", glow: 4,
+    draw: (o) => {
+      const f = o.finish, c = o.on ? o.color : "#c4d3e2";
+      return svg`${C(0, 0.12, 0.08, f.edge)}${R(-0.11, -0.25, 0.22, 0.34, 0.08, f.base, f.edge, 0.025)}${R(-0.08, -0.27, 0.16, 0.05, 0.02, c)}
+        ${o.on ? svg`<path d="M-0.08,-0.3 L-0.45,-1.1 A0.6,0.6 0 0 1 0.45,-1.1 L0.08,-0.3Z" fill=${o.color} opacity="0.18"></path>` : nothing}`;
+    },
+    box: () => 0.7,
+  },
+  {
+    id: "step_light", name: "Step / deck light", category: "Outdoor", kind: "light", size: 0.35, finish: "black", glow: 2.5,
+    draw: (o) => {
+      const w = o.size;
+      return svg`${R(-w / 2, -0.33, w, 0.12, 0.03, o.finish.base, o.finish.edge, 0.02)}${R(-w * 0.35, -0.27, w * 0.7, 0.04, 0.02, o.on ? o.color : "#7e8996")}
+        ${o.on ? svg`<path d=${`M${-w / 2},-0.21 L${-w},0.25 L${w},0.25 L${w / 2},-0.21Z`} fill=${o.color} opacity="0.16"></path>` : nothing}`;
+    },
+  },
+  // ---------------------------------------------------------------- more strings & strips
+  { id: "neon_flex", name: "Neon flex / cove light", category: "Strings & strips", kind: "path", size: 0.12, finish: "white", glow: 2,
+    draw: (o) => thumbPath(o) },
+  { id: "rope_light", name: "Rope light", category: "Strings & strips", kind: "path", size: 0.1, finish: "white", glow: 1.4,
+    draw: (o) => thumbPath(o) },
+  {
+    id: "fan_drum", name: "Fan with drum shade (fandelier)", category: "Fans", kind: "fan", size: 2.2, finish: "brushed", glow: 6,
+    params: [shadeParam("white"), { key: "blades", label: "Blades", type: "int", min: 3, max: 8, default: 5 }, bladeFinishParam("white")],
+    blades: (o) => fanBlades(clampInt(o.p.blades, 3, 8, 5), o.size * 0.42, "propeller", BLADES[o.p.blade_finish] ?? BLADES.white, 0.2),
+    draw: (o) => {
+      const r = o.size / 2, s = SHADES[o.p.shade] ?? SHADES.white;
+      return svg`<circle r=${r} fill=${o.on ? o.color : s.base} fill-opacity="0.28" stroke=${s.edge} stroke-width=${r * 0.08}></circle>
+        <circle r=${r} fill="none" stroke=${o.finish.base} stroke-width=${r * 0.025}></circle>${C(0, 0, 0.2, o.finish.base, o.finish.edge, 0.03)}`;
+    },
+    box: (o) => o.size * 0.6,
+  },
+  {
+    id: "fan_hvls", name: "Large industrial fan (HVLS)", category: "Fans", kind: "fan", size: 8, finish: "black", glow: 0,
+    params: [{ key: "blades", label: "Blades", type: "int", min: 3, max: 10, default: 6 }, bladeFinishParam("brushed")],
+    blades: (o) => fanBlades(clampInt(o.p.blades, 3, 10, 6), o.size / 2, "aero", BLADES[o.p.blade_finish] ?? BLADES.brushed, 0.45),
+    draw: (o) => svg`${shadow(0.5)}${C(0, 0, 0.5, o.finish.base, o.finish.edge, 0.05)}${C(0, 0, 0.2, o.finish.edge)}`,
+    box: (o) => o.size * 0.55,
+  },
+  {
+    id: "fan_pedestal", name: "Pedestal / desk fan", category: "Fans", kind: "fan", size: 1.4, finish: "white", glow: 0,
+    params: [{ key: "blades", label: "Blades", type: "int", min: 3, max: 6, default: 5 }, bladeFinishParam("white")],
+    blades: (o) => fanBlades(clampInt(o.p.blades, 3, 6, 5), o.size * 0.42, "propeller", BLADES[o.p.blade_finish] ?? BLADES.white, 0.08),
+    draw: (o) => {
+      const r = o.size / 2, f = o.finish;
+      return svg`<circle r=${r} fill="none" stroke=${f.edge} stroke-width=${r * 0.06}></circle><circle r=${r * 0.7} fill="none" stroke=${f.edge} stroke-width=${r * 0.02} opacity="0.6"></circle>
+        ${[0, 30, 60, 90, 120, 150].map((a) => { const t = (a * Math.PI) / 180; return L([r * Math.cos(t), r * Math.sin(t)], [-r * Math.cos(t), -r * Math.sin(t)], f.edge, r * 0.015, 0.5); })}
+        ${C(0, 0, r * 0.17, f.base, f.edge, r * 0.04)}`;
+    },
+    box: (o) => o.size * 0.6,
+  },
+  {
+    id: "fan_exhaust", name: "Bath exhaust fan", category: "Fans", kind: "fan", size: 0.9, finish: "white", glow: 4,
+    params: [{ key: "light_kit", label: "Light", type: "select", default: "no", options: [["no", "Fan only"], ["yes", "Fan + light"]] }],
+    blades: (o) => fanBlades(6, o.size * 0.36, "propeller", BLADES.white, 0.06),
+    draw: (o) => {
+      const h = o.size / 2, f = o.finish;
+      return svg`<rect x=${-h} y=${-h} width=${o.size} height=${o.size} rx=${h * 0.12} fill="none" stroke=${f.edge} stroke-width=${h * 0.12}></rect>
+        ${[-0.6, -0.3, 0, 0.3, 0.6].map((k) => L([-h * 0.85, k * h], [h * 0.85, k * h], f.edge, h * 0.06, 0.8))}
+        ${o.p.light_kit === "yes" ? C(0, 0, h * 0.4, o.on ? o.color : "#eef0f3", f.edge, h * 0.05) : nothing}`;
+    },
+  },
   // ---------------------------------------------------------------- cameras (forward = -y; rotated by the sensor heading)
   {
     id: "cam_bullet", name: "Bullet camera", category: "Cameras", kind: "camera", size: 0.6, finish: "white", glow: 0,
@@ -418,6 +727,22 @@ const M: FixtureModel[] = [
     draw: (o) => svg`${C(0, 0.04, 0.2, o.finish.base, o.finish.edge, 0.03)}${R(-0.15, -0.24, 0.3, 0.26, 0.09, o.finish.base, o.finish.edge, 0.03)}
       ${C(0, -0.2, 0.07, "#0f1318", "#59636f", 0.015)}`,
   },
+  {
+    id: "cam_floodlight", name: "Floodlight camera", category: "Cameras", kind: "camera", size: 0.8, finish: "white", glow: 0, finishes: ["white", "black"],
+    draw: (o) => svg`${R(-0.36, 0.1, 0.72, 0.12, 0.03, o.finish.base, o.finish.edge, 0.025)}
+      ${[-0.24, 0.24].map((x) => svg`${R(x - 0.14, -0.22, 0.28, 0.3, 0.06, o.finish.base, o.finish.edge, 0.025)}${R(x - 0.11, -0.25, 0.22, 0.06, 0.02, "#e9eef4")}`)}
+      ${C(0, -0.06, 0.12, o.finish.base, o.finish.edge, 0.025)}${C(0, -0.12, 0.05, "#0f1318")}`,
+  },
+  {
+    id: "cam_ptz", name: "PTZ dome camera", category: "Cameras", kind: "camera", size: 0.8, finish: "white", glow: 0, finishes: ["white", "black"],
+    draw: (o) => svg`${C(0, 0, 0.38, o.finish.base, o.finish.edge, 0.035)}${C(0, 0, 0.29, "rgba(20,26,34,0.8)", "#8f9aa7", 0.02)}
+      ${R(-0.1, -0.24, 0.2, 0.14, 0.04, "#2b323c")}${C(0, -0.2, 0.06, "#0f1318", "#59636f", 0.015)}`,
+  },
+  {
+    id: "cam_battery", name: "Battery / cube camera", category: "Cameras", kind: "camera", size: 0.4, finish: "white", glow: 0, finishes: ["white", "black"],
+    draw: (o) => svg`${R(-0.15, -0.17, 0.3, 0.3, 0.08, o.finish.base, o.finish.edge, 0.025)}${C(0, -0.08, 0.07, "#0f1318", "#59636f", 0.015)}
+      ${C(0.09, 0.06, 0.02, "#4fc3f7")}`,
+  },
 ];
 
 function thumbPath(o: DrawOpts): SVGTemplateResult {
@@ -448,6 +773,17 @@ export function pathBulbs(path: Pt[], spacing: number): Pt[] {
 /** Bulbs (or a lit strip) along a polyline. Used for every `path` model. */
 export function drawPath(o: DrawOpts, path: Pt[], model: FixtureModel): SVGTemplateResult {
   const pts = path.map((q) => `${q[0]},${q[1]}`).join(" ");
+  if (model.id === "neon_flex") {
+    return svg`${o.on ? svg`<polyline points=${pts} fill="none" stroke=${o.color} stroke-width="0.32" stroke-linecap="round" stroke-linejoin="round"
+        opacity="0.3"></polyline>` : nothing}<polyline points=${pts} fill="none" stroke=${o.on ? o.color : "#aab4bf"} stroke-width="0.12"
+        stroke-linecap="round" stroke-linejoin="round"></polyline>
+      <polyline points=${pts} fill="none" stroke="#ffffff" stroke-width="0.035" stroke-linecap="round" opacity=${o.on ? 0.8 : 0.3}></polyline>`;
+  }
+  if (model.id === "rope_light") {
+    return svg`<polyline points=${pts} fill="none" stroke=${o.on ? mix(o.color, "#ffffff", 0.2) : "#7f8a97"} stroke-width="0.1" stroke-linecap="round"
+        stroke-linejoin="round" opacity="0.55"></polyline>
+      <polyline points=${pts} fill="none" stroke=${o.on ? o.color : "#c0a460"} stroke-width="0.07" stroke-dasharray="0.04 0.08" stroke-linecap="round"></polyline>`;
+  }
   if (model.id === "led_strip") {
     return svg`<polyline points=${pts} fill="none" stroke=${o.finish.base} stroke-width="0.16" stroke-linecap="round" stroke-linejoin="round"></polyline>
       <polyline points=${pts} fill="none" stroke=${o.on ? o.color : "#8c96a3"} stroke-width="0.07" stroke-linecap="round"
@@ -462,7 +798,8 @@ export function drawPath(o: DrawOpts, path: Pt[], model: FixtureModel): SVGTempl
 }
 
 export const MODELS: Record<string, FixtureModel> = Object.fromEntries(M.map((m) => [m.id, m]));
-export const CATEGORIES = [...new Set(M.map((m) => m.category))];
+const CATEGORY_ORDER = ["Ceiling", "Pendants & chandeliers", "Wall", "Vanity", "Fans", "Lamps", "Outdoor", "Strings & strips", "Cameras"];
+export const CATEGORIES = [...new Set([...CATEGORY_ORDER, ...M.map((m) => m.category)])].filter((c) => M.some((m) => m.category === c));
 
 /** The model an older plan item gets from its `style` (lights) or camera id. */
 const LEGACY: Record<string, string> = {

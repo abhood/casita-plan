@@ -19,6 +19,10 @@ MM_PER_FT = 304.8
 BIG = 1e9
 
 
+#: openings people can't walk through (not credited as the doorway of a room change)
+WINDOW_KINDS = ("window", "casement", "bay_window")
+
+
 @dataclass
 class RadarConfig:
     id: str
@@ -170,7 +174,7 @@ class Tracker:
         self.rooms = {r["id"]: r for r in rooms}
         self.zones = [z for z in zones if z.get("kind", "zone") == "zone"]
         self.ignore = [z for z in zones if z.get("kind") == "ignore"]
-        self.openings = [o for o in (openings or []) if o.get("a") and o.get("b") and o.get("kind") != "window"]
+        self.openings = [o for o in (openings or []) if o.get("a") and o.get("b") and o.get("kind") not in WINDOW_KINDS]
         self.radars = {r.id: r for r in radars}
         self.s = settings or TrackerSettings()
         self.tracks: list[Track] = []

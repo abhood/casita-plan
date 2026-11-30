@@ -72,6 +72,9 @@ Open <http://localhost:8765/frontend/harness/index.html>. Query flags:
 | `?cal=radar_living` | open the calibration wizard |
 | `?layers=heatmap,analysis` | turn extra layers on |
 | `?empty`, `?metric`, `?learn` | an empty plan (onboarding), metric display, learn mode running |
+| `?catalog` | one of everything in the design library (lights, fans, cameras, openings closed and open, furniture, widgets); add `&layers=labels` for names |
+| `?el=casita-plan-card&catalog&region=devices&x=0,22` | zoom the card onto the catalogue's device widgets |
+| `?tap=media:living_tv_player`, `?leak` | open a widget's card; the demo's leak sensor in alarm |
 
 The README screenshots come from this harness, rendered with headless Chrome or Edge:
 

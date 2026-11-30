@@ -39,6 +39,10 @@ const CASES = [
   ["card", "el=casita-plan-card&region=living", "casita-plan-view svg", null],
   ["spanish", "edit=1&lang=es", "casita-plan-view svg", "Guardar"],
   ["german onboarding", "empty&lang=de", ".welcome", "Bild hochladen"],
+  ["catalogue", "catalog&layers=labels", "casita-plan-view svg", null],
+  ["catalogue edit", "catalog&edit=1", "casita-plan-view svg", null],
+  ["media popover", "tap=media:living_tv_player", ".pcard", "Pause"],
+  ["cover popover", "tap=cover:living_blinds", ".pcard", "Tilt"],
 ];
 
 const browser = await chromium.launch(process.env.SMOKE_CHANNEL ? { channel: process.env.SMOKE_CHANNEL } : {});

@@ -81,17 +81,36 @@ clipping, and for entities. Rooms next to each other may share edges.
 
 ```yaml
 - id: front_door
-  kind: door                     # door | window | slider | garage_door | barn_door | opening
+  kind: door                     # see the table below
   a: [24, 31.75]                 # the two ends of the opening, on the wall's centre line
   b: [27, 31.75]
   entity: binary_sensor.front_door   # optional: contact sensor (or cover.* for a garage door)
   lock: lock.front_door              # optional
-  hinge: [27, 31.5]              # door only: hinge point...
+  hinge: [27, 31.5]              # swinging kinds: hinge point...
   swing_to: [27, 28.5]           # ...and where the leaf ends when fully open (draws the swing arc)
   cut: true                      # optional: cut the opening out of the wall
 ```
 
 An opening with an `entity` shows open/closed live. A `lock` adds a lock badge.
+
+| `kind` | Drawn as | Notes |
+|---|---|---|
+| `door` | one leaf and its swing arc | `hinge` + `swing_to` |
+| `double_door`, `french_door` | two leaves meeting in the middle (French: glazed) | swing to the `swing_to` side |
+| `dutch_door` | a door split across the middle | `hinge` + `swing_to` |
+| `gate` | a dashed (picket) leaf | `hinge` + `swing_to` |
+| `pocket_door` | a leaf that slides into the wall beyond end `a` | |
+| `bifold` | panels that fold to the jamb (both jambs when wider than 3.5 ft) | folds to the `swing_to` side |
+| `bypass` | two panels on two tracks (closet doors) | |
+| `barn_door` | a panel on the face of the wall that slides past `b` | |
+| `slider` | a fixed and a sliding glass panel | |
+| `garage_door` | a panel; dashed when open | `entity` may be a `cover` |
+| `window` | glazing between two frame lines | |
+| `casement` | glazing; the sashes swing out when open | |
+| `bay_window` | three glazed faces projecting to the `swing_to` side | |
+| `opening` | a dashed line (a cased opening or archway) | |
+
+Windows (`window`, `casement`, `bay_window`) are never reported as the doorway of a room change.
 
 ## lights
 
@@ -219,7 +238,11 @@ its detail card; `navigate: /dashboard-path` opens a dashboard instead.
 | `vacuum` | `entity` (vacuum), optionally `battery`, `error`; `at` is the dock |
 | `energy` | `power` (W), optionally `energy` (today), `cost`, `period` (rate period sensor), `circuits` (a list of power sensors; the busiest are listed), `max_power`, `top` |
 | `car` | `lock`, `level` (fuel or battery %), optionally `range`, `charging`, `tracker` (shows *Away*), `footprint: [length, width]` |
-| `appliance` | `type`: washer · dryer · dishwasher · range · oven · microwave · printer · fridge · water_heater · generic. `running` (binary_sensor, a state sensor, or a power sensor with `min_power`), optionally `progress`, `remaining`, `error`, `warning`, `label` |
+| `appliance` | `type`: washer · dryer · dishwasher · range · oven · microwave · printer · fridge · water_heater · air_purifier · humidifier · dehumidifier · coffee · ev_charger · pool_pump · freezer · sump_pump · lawn_mower · generic. `running` (binary_sensor, a state sensor, or a power sensor with `min_power`), optionally `progress`, `remaining`, `error`, `warning`, `label` |
+| `media` | `entity` (media_player): what is playing, with play/pause, tracks, volume and source in its card. `media_type`: auto · tv · speaker; `hide_off: true` hides it while off |
+| `reading` | `entity` (any numeric sensor): its value in a coloured pill. `sensor_type`: auto (from the device class) · temperature · humidity · co2 · pm25 · voc · aqi · illuminance · pressure · noise · power · battery · generic. CO₂, PM2.5, VOC, AQI, humidity, noise and battery have built-in amber / red levels; override with `warn_above`, `alarm_above`, `warn_below`, `alarm_below`. Tap for more-info |
+| `alarm` | `entity` (binary_sensor; on = alarm), `alarm_type`: smoke · co · leak · glass · freeze · gas · siren · generic. Red and flashing in alarm, dashed when unavailable; optional `battery` adds a badge under 20 %; `hide_ok: true` hides it while all is clear |
+| `cover` | `entity` (cover): blinds, shades or curtains drawn `length` ft wide along x (rotate along the window), filled by how far they are closed. `cover_type`: blind · curtain. Its card has open / stop / close, position and tilt |
 
 ## objects
 
@@ -235,9 +258,21 @@ Furniture and fixtures, drawn on the *Furniture* layer:
   color: "#3b4552"               # optional fill
 ```
 
-`type`: bed · sofa · chair · table · desk · cabinet · counter · island · toilet · tub · shower · sink · fridge · range ·
-washer · dryer · dishwasher · tv · rug · plant · car · stairs · rect · circle, plus `polygon` (with `polygon:` instead
-of `at`/`w`/`d`) and `text` (with `text:` and `size`).
+`type` (each has a default width × depth, so `w` and `d` are optional):
+
+| Group | Types |
+|---|---|
+| Living | sofa · sectional · loveseat · chair · armchair · recliner · ottoman · coffee_table · side_table · tv · media_console · bookshelf · fireplace · piano · upright_piano · rug · round_rug · plant |
+| Dining & kitchen | table · round_table · dining_set (draws its chairs) · bench · bar_stool · counter · island · cabinet · fridge · range · cooktop · wall_oven · dishwasher · sink (2 basins from 2.6 ft wide) · pantry |
+| Bedroom | bed · bunk_bed · crib · nightstand · dresser · wardrobe · closet · vanity_table |
+| Bath & laundry | toilet · tub · freestanding_tub · shower · vanity (2 basins from 4.5 ft wide) · washer · dryer · laundry_sink |
+| Office & utility | desk · l_desk · office_chair · file_cabinet · workbench · shelving · water_heater · furnace · electrical_panel · trash |
+| Fitness & play | treadmill · exercise_bike · pool_table · ping_pong · pet_bed |
+| Outdoor | car · bike · hot_tub · pool · grill · patio_set · lounger · umbrella · fire_pit · tree · shrub · raised_bed · ac_unit |
+| Structure | stairs · spiral_stairs · column · rect · circle |
+
+Plus `polygon` (with `polygon:` instead of `at`/`w`/`d`) and `text` (with `text:` and `size`). The front of a piece
+(a sofa's seat, a dresser's drawers) faces +y before rotation.
 
 ## tracking
 

@@ -34,9 +34,14 @@ export interface Popover {
 
 export const DEVICE_KINDS: [string, string][] = [
   ["thermostat", "Thermostat"], ["vacuum", "Robot vacuum"], ["energy", "Energy / power panel"], ["car", "Car"],
-  ["appliance", "Appliance status"],
+  ["appliance", "Appliance status"], ["media", "Media player (TV, speaker)"], ["reading", "Sensor reading (temperature, CO₂, …)"],
+  ["alarm", "Safety alarm (smoke, CO, leak, …)"], ["cover", "Blinds / shade / curtain"],
 ];
-export const APPLIANCE_TYPES = ["washer", "dryer", "dishwasher", "range", "oven", "microwave", "printer", "fridge", "water_heater", "generic"];
+export const READING_TYPES = ["auto", "temperature", "humidity", "co2", "pm25", "voc", "aqi", "illuminance", "pressure", "noise", "power",
+  "battery", "generic"];
+export const ALARM_TYPES = ["smoke", "co", "leak", "glass", "freeze", "gas", "siren", "generic"];
+export const APPLIANCE_TYPES = ["washer", "dryer", "dishwasher", "range", "oven", "microwave", "printer", "fridge", "water_heater",
+  "air_purifier", "humidifier", "dehumidifier", "coffee", "ev_charger", "pool_pump", "freezer", "sump_pump", "lawn_mower", "generic"];
 
 const BAD = new Set(["unknown", "unavailable", "", "none", "None"]);
 const IDLE = new Set(["off", "idle", "ready", "stop", "stopped", "finish", "finished", "end", "none", "standby", "unknown",
@@ -141,6 +146,35 @@ function applianceIcon(type: string, s: number, c = "#e8edf2"): SVGTemplateResul
     case "fridge":
       return svg`<rect x=${-h * 0.7} y=${-h} width=${s * 0.7} height=${s} rx=${s * 0.1} fill="none" stroke=${c} stroke-width=${sw}></rect>
         <line x1=${-h * 0.7} y1=${-h * 0.2} x2=${h * 0.7} y2=${-h * 0.2} stroke=${c} stroke-width=${sw}></line>`;
+    case "air_purifier": case "humidifier": case "dehumidifier":
+      return svg`<rect x=${-h * 0.7} y=${-h} width=${s * 0.7} height=${s} rx=${s * 0.16} fill="none" stroke=${c} stroke-width=${sw}></rect>
+        ${type === "air_purifier" ? svg`<circle cy=${-h * 0.35} r=${s * 0.17} fill="none" stroke=${c} stroke-width=${sw * 0.8}></circle>
+          ${[0.2, 0.45, 0.7].map((k) => svg`<line x1=${-h * 0.4} y1=${k * h} x2=${h * 0.4} y2=${k * h} stroke=${c} stroke-width=${sw * 0.7}></line>`)}`
+        : svg`<path d=${`M0,${-h * 0.55} C${h * 0.35},${-h * 0.1} ${h * 0.35},${h * 0.35} 0,${h * 0.4} C${-h * 0.35},${h * 0.35} ${-h * 0.35},${-h * 0.1} 0,${-h * 0.55}Z`}
+            fill=${c}></path>${type === "dehumidifier" ? svg`<line x1=${-h * 0.5} y1=${h * 0.5} x2=${h * 0.5} y2=${-h * 0.6} stroke="#161b22" stroke-width=${sw * 1.6}></line>
+            <line x1=${-h * 0.5} y1=${h * 0.5} x2=${h * 0.5} y2=${-h * 0.6} stroke=${c} stroke-width=${sw * 0.7}></line>` : nothing}`}`;
+    case "coffee":
+      return svg`<path d=${`M${-h * 0.75},${-h * 0.35} h${s * 0.6} v${s * 0.4} a${s * 0.22},${s * 0.22} 0 0 1 ${-s * 0.22},${s * 0.22} h${-s * 0.16}
+          a${s * 0.22},${s * 0.22} 0 0 1 ${-s * 0.22},${-s * 0.22}z`} fill="none" stroke=${c} stroke-width=${sw}></path>
+        <path d=${`M${h * 0.45},${-h * 0.2} a${s * 0.14},${s * 0.14} 0 0 1 0,${s * 0.3}`} fill="none" stroke=${c} stroke-width=${sw}></path>
+        <path d=${`M${-h * 0.35},${-h * 0.6} q${h * 0.15},${-h * 0.2} 0,${-h * 0.35} M${h * 0.05},${-h * 0.6} q${h * 0.15},${-h * 0.2} 0,${-h * 0.35}`} fill="none"
+          stroke=${c} stroke-width=${sw * 0.7}></path>`;
+    case "ev_charger":
+      return svg`<rect x=${-h * 0.65} y=${-h} width=${s * 0.65} height=${s} rx=${s * 0.12} fill="none" stroke=${c} stroke-width=${sw}></rect>
+        <path d=${`M${h * 0.08},${-h * 0.6} L${-h * 0.25},${h * 0.05} H${h * 0.02} L${-h * 0.1},${h * 0.6} L${h * 0.28},${-h * 0.08} H${0}Z`} fill=${c}></path>`;
+    case "pool_pump": case "sump_pump":
+      return svg`${box}${[-0.25, 0.15].map((k) => svg`<path d=${`M${-h * 0.7},${k * s} q${h * 0.35},${-h * 0.25} ${h * 0.7},0 t${h * 0.7},0`} fill="none" stroke=${c}
+          stroke-width=${sw * 0.8}></path>`)}
+        ${type === "sump_pump" ? svg`<path d=${`M0,${h * 0.75} V${-h * 0.75} M${-h * 0.25},${-h * 0.45} L0,${-h * 0.75} L${h * 0.25},${-h * 0.45}`} fill="none"
+          stroke=${c} stroke-width=${sw}></path>` : nothing}`;
+    case "freezer":
+      return svg`${box}${[0, 60, 120].map((a) => { const t = (a * Math.PI) / 180;
+        return svg`<line x1=${Math.cos(t) * h * 0.6} y1=${Math.sin(t) * h * 0.6} x2=${-Math.cos(t) * h * 0.6} y2=${-Math.sin(t) * h * 0.6} stroke=${c}
+          stroke-width=${sw * 0.8}></line>`; })}`;
+    case "lawn_mower":
+      return svg`<rect x=${-h * 0.8} y=${-h * 0.3} width=${s * 0.8} height=${s * 0.55} rx=${s * 0.12} fill="none" stroke=${c} stroke-width=${sw}></rect>
+        <circle cx=${-h * 0.5} cy=${h * 0.5} r=${s * 0.12} fill=${c}></circle><circle cx=${h * 0.5} cy=${h * 0.5} r=${s * 0.12} fill=${c}></circle>
+        <line x1=${h * 0.2} y1=${-h * 0.3} x2=${h * 0.8} y2=${-h * 0.95} stroke=${c} stroke-width=${sw}></line>`;
     default:
       return svg`${box}<circle r=${s * 0.18} fill=${c}></circle>`;
   }
@@ -160,7 +194,11 @@ export function renderDevice(d: Device, ctx: Ctx, selected: boolean): SVGTemplat
     : d.kind === "vacuum" ? vacuum(d, ctx)
     : d.kind === "energy" ? energy(d, ctx)
     : d.kind === "car" ? car(d, ctx)
-    : d.kind === "appliance" ? appliance(d, ctx) : nothing;
+    : d.kind === "appliance" ? appliance(d, ctx)
+    : d.kind === "media" ? media(d, ctx)
+    : d.kind === "reading" ? reading(d, ctx)
+    : d.kind === "alarm" ? alarm(d, ctx)
+    : d.kind === "cover" ? cover(d, ctx) : nothing;
   if (body === nothing) return nothing;
   const s = d.size ?? 1;
   return svg`<g class="device ${d.kind} ${selected ? "sel" : ""}" data-id=${ctx.editing ? d.id : nothing} data-coll="devices"
@@ -436,6 +474,171 @@ function appliance(d: Device, ctx: Ctx): SVGTemplateResult | typeof nothing {
     ${al ? badge(running ? W / 2 - 0.05 : 0, running ? -H / 2 - 0.12 : 0) : nothing}`;
 }
 
+// ------------------------------------------------------------------------------------------------ media player
+function media(d: Device, ctx: Ctx): SVGTemplateResult | typeof nothing {
+  const s = ctx.st(d.entity);
+  const state = s?.state ?? "unavailable";
+  const a = s?.attributes ?? {};
+  const on = !!s && !["off", "standby", "unavailable", "unknown"].includes(state);
+  if (!on && !ctx.editing && d.hide_off) return nothing;
+  const tv = d.media_type === "tv" || (d.media_type !== "speaker" && (a.device_class === "tv" || /tv|television/i.test(d.entity ?? "")));
+  const playing = state === "playing";
+  const c = playing ? "#ab47bc" : on ? "#7e57c2" : "#6b7380";
+  const title = String(a.media_title ?? a.app_name ?? a.source ?? (on ? state : "off"));
+  const short = title.length > 16 ? `${title.slice(0, 15)}…` : title;
+  const W = Math.max(1.9, 1.05 + short.length * 0.105), H = 0.56;
+  return svg`<g data-pop=${!ctx.editing && d.entity ? `media:${d.id}` : nothing} data-entity=${d.entity ?? nothing} opacity=${on || ctx.editing ? 1 : 0.6}>
+      <rect x=${-W / 2} y=${-H / 2} width=${W} height=${H} rx=${H / 2} fill="#161b22" fill-opacity="0.92" stroke=${c} stroke-width="0.04"></rect>
+      <g transform=${`translate(${-W / 2 + 0.3},0)`}>${tv
+        ? svg`<rect x="-0.16" y="-0.12" width="0.32" height="0.21" rx="0.03" fill="none" stroke=${c} stroke-width="0.035"></rect>
+          <line x1="-0.08" y1="0.15" x2="0.08" y2="0.15" stroke=${c} stroke-width="0.035"></line>`
+        : svg`<rect x="-0.12" y="-0.17" width="0.24" height="0.34" rx="0.05" fill="none" stroke=${c} stroke-width="0.035"></rect>
+          <circle cy="0.05" r="0.07" fill="none" stroke=${c} stroke-width="0.03"></circle><circle cy="-0.1" r="0.025" fill=${c}></circle>`}</g>
+      ${playing ? svg`<g transform=${`translate(${W / 2 - 0.3},0)`} class="eq">${[-0.08, 0, 0.08].map((x, i) => svg`<rect x=${x - 0.025} y=${-0.12 + i * 0.04}
+          width="0.05" height=${0.24 - i * 0.04} fill=${c}></rect>`)}</g>`
+        : on ? svg`<g transform=${`translate(${W / 2 - 0.3},0)`}><rect x="-0.09" y="-0.1" width="0.06" height="0.2" fill=${c}></rect>
+          <rect x="0.03" y="-0.1" width="0.06" height="0.2" fill=${c}></rect></g>` : nothing}
+      ${T(-W / 2 + 0.55, 0.07, short, 0.19, "#eef2f6", "start", 500)}
+    </g>`;
+}
+
+// ------------------------------------------------------------------------------------------------ sensor reading
+const READ_CLASS: Record<string, string> = { carbon_dioxide: "co2", pm25: "pm25", volatile_organic_compounds: "voc",
+  volatile_organic_compounds_parts: "voc", aqi: "aqi", sound_pressure: "noise", atmospheric_pressure: "pressure" };
+const READ_TAG: Record<string, string> = { co2: "CO₂", pm25: "PM", voc: "VOC", aqi: "AQ", pressure: "hPa", noise: "dB" };
+/** [warn, alarm] above (or below when the pair is reversed) for well-known measures */
+const READ_LIMITS: Record<string, { above?: [number, number]; below?: [number, number] }> = {
+  co2: { above: [1000, 1500] }, pm25: { above: [12, 35] }, voc: { above: [300, 1000] }, aqi: { above: [50, 100] },
+  humidity: { above: [60, 70], below: [30, 20] }, battery: { below: [30, 15] }, noise: { above: [70, 85] },
+};
+
+export function readingKind(d: Device, s?: HassEntity): string {
+  if (d.sensor_type && d.sensor_type !== "auto") return d.sensor_type;
+  const dc = String(s?.attributes.device_class ?? "");
+  return READ_CLASS[dc] ?? (READING_TYPES.includes(dc) ? dc : "generic");
+}
+
+function readingGlyph(kind: string, c: string): SVGTemplateResult {
+  switch (kind) {
+    case "temperature":
+      return svg`<path d="M-0.04,0.06 V-0.15 a0.04,0.04 0 0 1 0.08,0 V0.06" fill="none" stroke=${c} stroke-width="0.03"></path><circle cy="0.1" r="0.07" fill=${c}></circle>`;
+    case "humidity":
+      return svg`<path d="M0,-0.17 C0.1,-0.04 0.12,0.04 0.12,0.07 a0.12,0.12 0 0 1 -0.24,0 C-0.12,0.04 -0.1,-0.04 0,-0.17Z" fill=${c}></path>`;
+    case "illuminance":
+      return svg`<circle r="0.07" fill=${c}></circle>${[0, 45, 90, 135, 180, 225, 270, 315].map((a) => { const t = (a * Math.PI) / 180;
+        return svg`<line x1=${Math.cos(t) * 0.11} y1=${Math.sin(t) * 0.11} x2=${Math.cos(t) * 0.17} y2=${Math.sin(t) * 0.17} stroke=${c} stroke-width="0.03"></line>`; })}`;
+    case "power":
+      return bolt(0.34, c);
+    case "battery":
+      return svg`<rect x="-0.15" y="-0.08" width="0.27" height="0.16" rx="0.03" fill="none" stroke=${c} stroke-width="0.03"></rect>
+        <rect x="0.12" y="-0.035" width="0.035" height="0.07" fill=${c}></rect>`;
+    default:
+      return READ_TAG[kind] ? T(0, 0.05, READ_TAG[kind], READ_TAG[kind].length > 2 ? 0.13 : 0.16, c, "middle", 800)
+        : svg`<circle r="0.08" fill="none" stroke=${c} stroke-width="0.03"></circle>`;
+  }
+}
+
+function reading(d: Device, ctx: Ctx): SVGTemplateResult {
+  const s = ctx.st(d.entity);
+  const v = num(s);
+  const kind = readingKind(d, s);
+  const unit = String(s?.attributes.unit_of_measurement ?? "");
+  const lim = READ_LIMITS[kind] ?? {};
+  const above: [number, number] | undefined = d.warn_above !== undefined || d.alarm_above !== undefined
+    ? [d.warn_above ?? Infinity, d.alarm_above ?? Infinity] : lim.above;
+  const below: [number, number] | undefined = d.warn_below !== undefined || d.alarm_below !== undefined
+    ? [d.warn_below ?? -Infinity, d.alarm_below ?? -Infinity] : lim.below;
+  let level: "ok" | "warn" | "alarm" = "ok";
+  if (v !== undefined) {
+    if ((above && v >= above[1]) || (below && v <= below[1])) level = "alarm";
+    else if ((above && v >= above[0]) || (below && v <= below[0])) level = "warn";
+  }
+  let c = level === "alarm" ? "#e53935" : level === "warn" ? "#ffb300" : "#9ccc65";
+  if (kind === "temperature" && v !== undefined && level === "ok") {
+    const f = /C/.test(unit) ? v * 1.8 + 32 : v;
+    c = f < 64 ? "#42a5f5" : f > 79 ? "#ff8a3d" : "#e8edf2";
+  }
+  if (v === undefined) c = "#6b7380";
+  const val = v === undefined ? (s ? s.state : "--") : Math.abs(v) >= 100 || Number.isInteger(v) ? String(Math.round(v)) : v.toFixed(1);
+  const u = kind === "temperature" ? "°" : ["%", "ppm", "lx", "W", "dB", "µg/m³"].includes(unit) ? (unit === "µg/m³" ? "" : unit) : "";
+  const text = `${val}${u === "°" || u === "%" ? u : u ? ` ${u}` : ""}`;
+  const W = Math.max(1.15, 0.62 + text.length * 0.13), H = 0.5;
+  return svg`<g data-tap=${!ctx.editing && d.entity ? d.entity : nothing} data-entity=${d.entity ?? nothing}>
+      <rect x=${-W / 2} y=${-H / 2} width=${W} height=${H} rx=${H / 2} fill="#161b22" fill-opacity="0.9" stroke=${c} stroke-width="0.04"
+        class=${level === "alarm" ? "breathe" : nothing}></rect>
+      <g transform=${`translate(${-W / 2 + 0.28},0)`}>${readingGlyph(kind, c)}</g>
+      ${T(-W / 2 + 0.52, 0.07, text, 0.21, "#f2f5f8", "start", 600)}
+      ${d.name ? T(0, H / 2 + 0.2, d.name, 0.15, "#aeb8c4") : nothing}
+    </g>`;
+}
+
+// ------------------------------------------------------------------------------------------------ safety alarm
+function alarmGlyph(type: string, c: string): SVGTemplateResult {
+  switch (type) {
+    case "leak":
+      return svg`<path d="M0,-0.2 C0.12,-0.05 0.14,0.04 0.14,0.08 a0.14,0.14 0 0 1 -0.28,0 C-0.14,0.04 -0.12,-0.05 0,-0.2Z" fill=${c}></path>`;
+    case "glass":
+      return svg`<rect x="-0.15" y="-0.17" width="0.3" height="0.34" fill="none" stroke=${c} stroke-width="0.03"></rect>
+        <path d="M-0.15,-0.05 L-0.03,0.02 L-0.08,0.17 M-0.03,0.02 L0.15,-0.08" fill="none" stroke=${c} stroke-width="0.03"></path>`;
+    case "freeze":
+      return svg`${[0, 60, 120].map((a) => { const t = (a * Math.PI) / 180;
+        return svg`<line x1=${Math.cos(t) * 0.17} y1=${Math.sin(t) * 0.17} x2=${-Math.cos(t) * 0.17} y2=${-Math.sin(t) * 0.17} stroke=${c} stroke-width="0.035"></line>`; })}`;
+    case "siren":
+      return svg`<path d="M-0.15,0.12 V0 a0.15,0.15 0 0 1 0.3,0 V0.12Z" fill=${c}></path><rect x="-0.19" y="0.12" width="0.38" height="0.05" fill=${c}></rect>`;
+    case "co": case "gas":
+      return T(0, 0.06, type === "co" ? "CO" : "GAS", type === "co" ? 0.19 : 0.15, c, "middle", 800);
+    default:   // smoke / generic: a ceiling detector
+      return svg`<circle r="0.17" fill="none" stroke=${c} stroke-width="0.03"></circle><circle r="0.09" fill="none" stroke=${c} stroke-width="0.025"></circle>
+        <circle r="0.03" fill=${c}></circle>`;
+  }
+}
+
+function alarm(d: Device, ctx: Ctx): SVGTemplateResult | typeof nothing {
+  const s = ctx.st(d.entity);
+  const bad = !s || BAD.has(s.state);
+  const on = !!s && ["on", "detected", "wet", "triggered", "alarm", "problem", "true"].includes(s.state.toLowerCase());
+  const batt = num(ctx.st(d.battery));
+  const low = batt !== undefined && batt < 20;
+  if (!on && !bad && !low && d.hide_ok && !ctx.editing) return nothing;
+  const c = on ? "#e53935" : bad ? "#ffb300" : "#66bb6a";
+  const r = 0.36;
+  return svg`<g data-tap=${!ctx.editing && d.entity ? d.entity : nothing} data-entity=${d.entity ?? nothing}>
+      ${on ? svg`<circle r=${r + 0.22} fill="#e53935" opacity="0.25" class="alarm-on"></circle>` : nothing}
+      <circle r=${r} fill=${on ? "#e53935" : "#161b22"} fill-opacity=${on ? 1 : 0.88} stroke=${c} stroke-width="0.05"
+        stroke-dasharray=${bad ? "0.08 0.06" : nothing}></circle>
+      ${alarmGlyph(d.alarm_type ?? "smoke", on ? "#ffffff" : c)}
+    </g>
+    ${low ? svg`<g data-tap=${!ctx.editing && d.battery ? d.battery : nothing}>${alertBadge(r * 0.8, -r * 0.8, 0.22, "warning")}</g>` : nothing}`;
+}
+
+// ------------------------------------------------------------------------------------------------ blinds / shades / curtains
+function cover(d: Device, ctx: Ctx): SVGTemplateResult {
+  const s = ctx.st(d.entity);
+  const a = s?.attributes ?? {};
+  const len = d.length ?? 3;
+  const pos = typeof a.current_position === "number" ? a.current_position : s?.state === "closed" ? 0 : s?.state ? 100 : 50;
+  const closedFrac = Math.max(0, Math.min(1, 1 - pos / 100));
+  const moving = s?.state === "opening" || s?.state === "closing";
+  const c = moving ? "#4fc3f7" : closedFrac > 0.95 ? "#8d6e63" : closedFrac < 0.05 ? "#9ccc65" : "#d7ccc8";
+  const curtain = d.cover_type === "curtain";
+  const H = 0.28, x0 = -len / 2;
+  const slats = Math.max(2, Math.round(len * closedFrac * 3));
+  const body = curtain
+    // curtains close from both sides toward the middle
+    ? svg`${[-1, 1].map((sd) => { const w = (len / 2) * closedFrac, xs = sd < 0 ? x0 : len / 2 - w;
+        return svg`<rect x=${xs} y=${-H / 2} width=${Math.max(0.05, w)} height=${H} fill=${c} fill-opacity="0.85"></rect>
+          ${[...Array(Math.max(1, Math.round(w * 3))).keys()].map((i) => svg`<line x1=${xs + ((i + 0.5) * w) / Math.max(1, Math.round(w * 3))} y1=${-H / 2}
+            x2=${xs + ((i + 0.5) * w) / Math.max(1, Math.round(w * 3))} y2=${H / 2} stroke="#161b22" stroke-width="0.02" opacity="0.5"></line>`)}`; })}`
+    : svg`<rect x=${x0} y=${-H / 2} width=${Math.max(0.05, len * closedFrac)} height=${H} fill=${c} fill-opacity="0.85"></rect>
+        ${[...Array(slats).keys()].map((i) => svg`<line x1=${x0 + ((i + 0.5) * len * closedFrac) / slats} y1=${-H / 2} x2=${x0 + ((i + 0.5) * len * closedFrac) / slats}
+          y2=${H / 2} stroke="#161b22" stroke-width="0.02" opacity="0.5"></line>`)}`;
+  return svg`<g data-pop=${!ctx.editing && d.entity ? `cover:${d.id}` : nothing} data-entity=${d.entity ?? nothing}>
+      <rect x=${x0 - 0.06} y=${-H / 2 - 0.06} width=${len + 0.12} height=${H + 0.12} rx="0.06" fill="#161b22" fill-opacity="0.6" stroke=${c} stroke-width="0.03"></rect>
+      ${body}
+      ${moving ? T(0, -H / 2 - 0.12, s!.state === "opening" ? "▲" : "▼", 0.2, c) : nothing}
+    </g>`;
+}
+
 // ------------------------------------------------------------------------------------------------ popovers
 export function fanPopover(fanId: string, lightId: string | undefined, title: string, ctx: Ctx): Popover {
   const f = ctx.st(fanId);
@@ -472,6 +675,50 @@ const bumpRow = (ent: string, value: string, step: number, can: boolean): PopBut
   { label: "+", disabled: !can, bump: { entity: ent, delta: step } }];
 
 export function devicePopover(kind: string, d: Device, ctx: Ctx): Popover | undefined {
+  if (kind === "media") {
+    const s = ctx.st(d.entity);
+    if (!s) return undefined;
+    const a = s.attributes, ent = d.entity!;
+    const mp = (service: string, data: Record<string, unknown> = {}) => ({ domain: "media_player", service, data: { entity_id: ent, ...data } });
+    const on = !["off", "standby", "unavailable", "unknown"].includes(s.state);
+    const vol = typeof a.volume_level === "number" ? Math.round(a.volume_level * 100) : undefined;
+    const sub = [a.media_artist, a.media_title].filter(Boolean).join(" – ") || String(a.app_name ?? a.source ?? cap(s.state));
+    const sections: PopSection[] = [];
+    if (on) {
+      sections.push({ buttons: [[{ label: "⏮", call: mp("media_previous_track") },
+        { label: s.state === "playing" ? "⏸ Pause" : "▶ Play", wide: true, active: s.state === "playing", call: mp("media_play_pause") },
+        { label: "⏭", call: mp("media_next_track") }]] });
+      if (vol !== undefined) {
+        sections.push({ title: "Volume", buttons: [[{ label: "−", call: mp("volume_set", { volume_level: Math.max(0, (vol - 5) / 100) }) },
+          { label: a.is_volume_muted ? "muted" : `${vol}%`, wide: true, call: mp("volume_mute", { is_volume_muted: !a.is_volume_muted }) },
+          { label: "+", call: mp("volume_set", { volume_level: Math.min(1, (vol + 5) / 100) }) }]] });
+      }
+      const sources: string[] = (a.source_list ?? []).slice(0, 6);
+      if (sources.length) sections.push({ title: "Source", buttons: [sources.map((src) => ({ label: src, active: a.source === src, call: mp("select_source", { source: src }) }))] });
+    }
+    return {
+      title: name(ctx, d, ent), subtitle: sub, accent: s.state === "playing" ? "#ab47bc" : "#7e57c2", sections,
+      rows: [[{ label: on ? "Turn off" : "Turn on", call: mp(on ? "turn_off" : "turn_on") }, { label: "More…", more: ent }]],
+    };
+  }
+  if (kind === "cover") {
+    const s = ctx.st(d.entity);
+    if (!s) return undefined;
+    const ent = d.entity!, a = s.attributes;
+    const cv = (service: string, data: Record<string, unknown> = {}) => ({ domain: "cover", service, data: { entity_id: ent, ...data } });
+    const pos = typeof a.current_position === "number" ? a.current_position : undefined;
+    const sections: PopSection[] = [{ buttons: [[{ label: "Open", active: s.state === "open" && (pos === undefined || pos === 100), call: cv("open_cover") },
+      { label: "Stop", call: cv("stop_cover") }, { label: "Close", active: s.state === "closed", call: cv("close_cover") }]] }];
+    if (pos !== undefined) {
+      sections.push({ title: "Position", buttons: [[25, 50, 75].map((p) => ({ label: `${p}%`, active: Math.abs(pos - p) < 5, call: cv("set_cover_position", { position: p }) }))] });
+    }
+    if (typeof a.current_tilt_position === "number") {
+      sections.push({ title: "Tilt", buttons: [[0, 50, 100].map((p) => ({ label: p === 0 ? "Closed" : p === 100 ? "Open" : "Half",
+        active: Math.abs(a.current_tilt_position - p) < 5, call: cv("set_cover_tilt_position", { tilt_position: p }) }))] });
+    }
+    return { title: name(ctx, d, ent), subtitle: pos !== undefined ? `${cap(s.state)} · ${pos}% open` : cap(s.state), accent: "#8d6e63", sections,
+      rows: [[{ label: "More…", more: ent }]] };
+  }
   if (kind === "thermostat") {
     const { s, a, action, target, range, current } = climateState(d, ctx);
     if (!s) return undefined;

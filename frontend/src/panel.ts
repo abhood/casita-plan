@@ -7,7 +7,7 @@ import { DEVICE_KINDS } from "./devices";
 import { dist, fmtLen, parseLen, round4 } from "./geometry";
 import { peopleCount, setLanguage, t } from "./i18n";
 import "./inspector";
-import { OBJECT_TYPES } from "./objects";
+import { OBJECT_GROUPS, OBJECT_TYPES } from "./objects";
 import "./plan-view";
 import type { CasitaPlanView, Tool } from "./plan-view";
 import type {
@@ -38,7 +38,7 @@ const TOOLS: [Tool, string, string][] = [
   ["add-label", "mdi:format-text", "Add label"],
   ["measure", "mdi:ruler", "Measure (click two points)"],
 ];
-const OPENING_KINDS: Opening["kind"][] = ["door", "window", "slider", "barn_door", "garage_door", "opening"];
+export const OPENING_KINDS: Opening["kind"][] = ["door", "double_door", "french_door", "pocket_door", "bifold", "bypass", "barn_door", "dutch_door", "gate", "window", "casement", "bay_window", "slider", "garage_door", "opening"];
 const TRACKING_FIELDS: [string, string, number, number][] = [
   ["fuse_dist_ft", "Merge detections closer than (ft)", 2.0, 0.1],
   ["gate_ft", "Max jump between updates (ft)", 3.5, 0.1],
@@ -646,8 +646,12 @@ export class CasitaPlanPanel extends LitElement {
     const sel = (title: string, opts: [string, string][], cur: string, set: (v: string) => void) => html`<select class="snap" title=${title}
       @change=${(e: Event) => set((e.target as HTMLSelectElement).value)}>${opts.map(([k, l]) => html`<option value=${k} ?selected=${cur === k}>${l}</option>`)}</select>`;
     if (this._tool === "add-device") return sel("Device to add", DEVICE_KINDS, this._devKind, (v) => (this._devKind = v as Device["kind"]));
-    if (this._tool === "add-opening") return sel("Kind", OPENING_KINDS.map((k) => [k, k.replace("_", " ")]), this._openKind, (v) => (this._openKind = v as Opening["kind"]));
-    if (this._tool === "add-object") return sel("Furniture", Object.entries(OBJECT_TYPES).map(([k, v]) => [k, v[0]]), this._objType, (v) => (this._objType = v));
+    if (this._tool === "add-opening") return sel("Kind", OPENING_KINDS.map((k) => [k, k.replace(/_/g, " ")]), this._openKind, (v) => (this._openKind = v as Opening["kind"]));
+    if (this._tool === "add-object") {
+      return html`<select class="snap" title="Furniture" @change=${(e: Event) => (this._objType = (e.target as HTMLSelectElement).value)}>
+        ${OBJECT_GROUPS.map(([g, ks]) => html`<optgroup label=${g}>${ks.map((k) => html`<option value=${k} ?selected=${this._objType === k}>${OBJECT_TYPES[k][0]}</option>`)}</optgroup>`)}
+      </select>`;
+    }
     return nothing;
   }
 

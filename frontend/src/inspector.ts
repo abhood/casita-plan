@@ -1,5 +1,5 @@
 import { LitElement, css, html, nothing, svg, type TemplateResult } from "lit";
-import { APPLIANCE_TYPES } from "./devices";
+import { ALARM_TYPES, APPLIANCE_TYPES, READING_TYPES } from "./devices";
 import { CATEGORIES, FINISHES, GLASSES, MODELS, drawPath, finishFor, glassFor, modelFor, paramsFor, type FixtureModel } from "./fixtures";
 import { OBJECT_TYPES, objectSize } from "./objects";
 import type { Collection, Floor, Hass } from "./types";
@@ -54,7 +54,7 @@ const FIELDS: Record<string, Field[]> = {
     { key: "rotate", label: "Rotation ° (wall fixtures: 0 = wall to the north)", type: "number", step: 5 },
   ],
   openings: [
-    { key: "kind", label: "Kind", type: "select", options: ["door", "window", "slider", "garage_door", "barn_door", "opening"] },
+    { key: "kind", label: "Kind", type: "select", options: ["door", "double_door", "french_door", "pocket_door", "bifold", "bypass", "barn_door", "dutch_door", "gate", "window", "casement", "bay_window", "slider", "garage_door", "opening"] },
     { key: "entity", label: "Contact / cover entity", type: "entity", domains: ["binary_sensor", "cover"] },
     { key: "lock", label: "Lock entity", type: "entity", domains: ["lock"] },
     { key: "a", label: "End A", type: "point" },
@@ -158,6 +158,43 @@ const FIELDS: Record<string, Field[]> = {
     { key: "at", label: "Position (ft)", type: "point" },
     { key: "rotate", label: "Rotation (°, front faces south at 0)", type: "number", step: 90 },
     { key: "size", label: "Scale", type: "number", step: 0.1 },
+  ],
+  media: [
+    { key: "name", label: "Name", type: "text" },
+    { key: "entity", label: "Media player", type: "entity", domains: ["media_player"] },
+    { key: "media_type", label: "Icon", type: "select", options: ["auto", "tv", "speaker"] },
+    { key: "hide_off", label: "Hide while off", type: "bool" },
+    { key: "at", label: "Position (ft)", type: "point" },
+    { key: "rotate", label: "Rotation °", type: "number", step: 90 },
+    { key: "size", label: "Scale", type: "number", step: 0.1 },
+  ],
+  reading: [
+    { key: "name", label: "Caption (optional)", type: "text" },
+    { key: "entity", label: "Sensor", type: "entity", domains: ["sensor", "number", "input_number"] },
+    { key: "sensor_type", label: "Measures (auto = from the sensor's device class)", type: "select", options: READING_TYPES },
+    { key: "warn_above", label: "Amber at or above (optional)", type: "number", step: 1 },
+    { key: "alarm_above", label: "Red at or above (optional)", type: "number", step: 1 },
+    { key: "warn_below", label: "Amber at or below (optional)", type: "number", step: 1 },
+    { key: "alarm_below", label: "Red at or below (optional)", type: "number", step: 1 },
+    { key: "at", label: "Position (ft)", type: "point" },
+    { key: "size", label: "Scale", type: "number", step: 0.1 },
+  ],
+  alarm: [
+    { key: "name", label: "Name", type: "text" },
+    { key: "alarm_type", label: "Alarm", type: "select", options: ALARM_TYPES },
+    { key: "entity", label: "Alarm sensor (on = alarm)", type: "entity", domains: ["binary_sensor", "sensor", "siren", "alarm_control_panel"] },
+    { key: "battery", label: "Battery sensor (badge under 20%, optional)", type: "entity", domains: ["sensor"] },
+    { key: "hide_ok", label: "Hide while all clear", type: "bool" },
+    { key: "at", label: "Position (ft)", type: "point" },
+    { key: "size", label: "Scale", type: "number", step: 0.1 },
+  ],
+  cover: [
+    { key: "name", label: "Name", type: "text" },
+    { key: "entity", label: "Cover entity", type: "entity", domains: ["cover"] },
+    { key: "cover_type", label: "Style", type: "select", options: ["blind", "curtain"] },
+    { key: "length", label: "Width ft", type: "number", step: 0.25 },
+    { key: "at", label: "Centre (ft)", type: "point" },
+    { key: "rotate", label: "Rotation ° (along the window)", type: "number", step: 15 },
   ],
   objects: [
     { key: "type", label: "Type", type: "select", options: Object.keys(OBJECT_TYPES) },

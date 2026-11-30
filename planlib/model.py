@@ -19,15 +19,22 @@ ID_RE = re.compile(r"^[a-z0-9][a-z0-9_\-]*$")
 
 # collections that live on a floor, each a list of objects with a unique `id`
 COLLECTIONS = ("rooms", "walls", "openings", "lights", "objects", "sensors", "zones", "labels", "devices")
-DEVICE_KINDS = {"thermostat", "vacuum", "energy", "car", "appliance"}
+DEVICE_KINDS = {"thermostat", "vacuum", "energy", "car", "appliance", "media", "reading", "alarm", "cover"}
 
 SENSOR_KINDS = {"ld2450", "ld2410", "mmwave", "motion", "occupancy", "presence", "camera", "contact", "other"}
-OPENING_KINDS = {"door", "window", "slider", "garage_door", "opening", "barn_door"}
+OPENING_KINDS = {"door", "double_door", "french_door", "pocket_door", "bifold", "bypass", "barn_door", "dutch_door", "gate",
+                 "window", "casement", "bay_window", "slider", "garage_door", "opening"}
 ZONE_KINDS = {"zone", "ignore"}
 UNITS = {"ft", "m"}
-OBJECT_TYPES = {"bed", "sofa", "chair", "table", "desk", "cabinet", "counter", "island", "toilet", "tub", "shower", "sink",
-                "fridge", "range", "washer", "dryer", "dishwasher", "tv", "rug", "plant", "car", "stairs",
-                "rect", "circle", "polygon", "text"}
+OBJECT_TYPES = {"sofa", "sectional", "loveseat", "chair", "armchair", "recliner", "ottoman", "coffee_table", "side_table", "tv",
+                "media_console", "bookshelf", "fireplace", "piano", "upright_piano", "rug", "round_rug", "plant", "table",
+                "round_table", "dining_set", "bench", "bar_stool", "counter", "island", "cabinet", "fridge", "range", "cooktop",
+                "wall_oven", "dishwasher", "sink", "pantry", "bed", "bunk_bed", "crib", "nightstand", "dresser", "wardrobe",
+                "closet", "vanity_table", "toilet", "tub", "freestanding_tub", "shower", "vanity", "washer", "dryer",
+                "laundry_sink", "desk", "l_desk", "office_chair", "file_cabinet", "workbench", "shelving", "water_heater",
+                "furnace", "electrical_panel", "trash", "treadmill", "exercise_bike", "pool_table", "ping_pong", "pet_bed",
+                "car", "bike", "hot_tub", "pool", "grill", "patio_set", "lounger", "umbrella", "fire_pit", "tree", "shrub",
+                "raised_bed", "ac_unit", "stairs", "spiral_stairs", "column", "rect", "circle", "polygon", "text"}
 
 
 class PlanError(ValueError):

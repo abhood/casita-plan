@@ -919,6 +919,54 @@
      ],
      "rotate": 0.0,
      "managed_by": "script:demo"
+    },
+    {
+     "id": "living_coffee_table",
+     "type": "coffee_table",
+     "at": [
+      29.0,
+      23.6
+     ],
+     "rotate": 0.0,
+     "w": 4,
+     "d": 2,
+     "managed_by": "script:demo"
+    },
+    {
+     "id": "master_nightstand_l",
+     "type": "nightstand",
+     "at": [
+      1.4,
+      3.2
+     ],
+     "rotate": 90,
+     "w": 1.8,
+     "d": 1.5,
+     "managed_by": "script:demo"
+    },
+    {
+     "id": "master_nightstand_r",
+     "type": "nightstand",
+     "at": [
+      1.4,
+      10.8
+     ],
+     "rotate": 90,
+     "w": 1.8,
+     "d": 1.5,
+     "managed_by": "script:demo"
+    },
+    {
+     "id": "bedroom_dresser",
+     "type": "dresser",
+     "at": [
+      11.6,
+      22.9
+     ],
+     "rotate": 0.0,
+     "w": 4,
+     "d": 1.6,
+     "managed_by": "script:demo"
     }
    ],
    "sensors": [
@@ -1150,6 +1198,81 @@
      "running": "binary_sensor.washer_running",
      "progress": "sensor.washer_progress",
      "remaining": "sensor.washer_remaining",
+     "managed_by": "script:demo"
+    },
+    {
+     "id": "living_tv_player",
+     "kind": "media",
+     "at": [
+      35.2,
+      21.2
+     ],
+     "entity": "media_player.living_tv",
+     "name": "TV",
+     "media_type": "tv",
+     "size": 1.5,
+     "managed_by": "script:demo"
+    },
+    {
+     "id": "living_temperature",
+     "kind": "reading",
+     "at": [
+      41.0,
+      29.4
+     ],
+     "entity": "sensor.living_temperature",
+     "sensor_type": "auto",
+     "size": 1.6,
+     "managed_by": "script:demo"
+    },
+    {
+     "id": "bedroom_co2",
+     "kind": "reading",
+     "at": [
+      4.0,
+      30.4
+     ],
+     "entity": "sensor.bedroom_co2",
+     "sensor_type": "auto",
+     "size": 1.6,
+     "managed_by": "script:demo"
+    },
+    {
+     "id": "hall_smoke",
+     "kind": "alarm",
+     "at": [
+      16.0,
+      18.8
+     ],
+     "entity": "binary_sensor.hall_smoke",
+     "alarm_type": "smoke",
+     "name": "Smoke alarm",
+     "battery": "sensor.hall_smoke_battery",
+     "managed_by": "script:demo"
+    },
+    {
+     "id": "bath_leak",
+     "kind": "alarm",
+     "at": [
+      11.7,
+      21.1
+     ],
+     "entity": "binary_sensor.bath_leak",
+     "alarm_type": "leak",
+     "name": "Leak sensor",
+     "managed_by": "script:demo"
+    },
+    {
+     "id": "living_blinds",
+     "kind": "cover",
+     "at": [
+      36.0,
+      31.1
+     ],
+     "entity": "cover.living_blinds",
+     "name": "Living blinds",
+     "length": 6,
+     "cover_type": "blind",
      "managed_by": "script:demo"
     }
    ]

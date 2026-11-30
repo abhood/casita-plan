@@ -126,6 +126,10 @@ def build() -> Plan:
     p.object("living_tv", "tv", (29, 21.2), w=5, d=0.4)
     p.object("living_chair", "chair", (38.5, 23), rotate=270)
     p.object("living_plant", "plant", (42.3, 15.2))
+    p.object("living_coffee_table", "coffee_table", (29, 23.6), w=4, d=2)
+    p.object("master_nightstand_l", "nightstand", (1.4, 3.2), w=1.8, d=1.5, rotate=90)
+    p.object("master_nightstand_r", "nightstand", (1.4, 10.8), w=1.8, d=1.5, rotate=90)
+    p.object("bedroom_dresser", "dresser", (11.6, 22.9), w=4, d=1.6)
 
     # ---------------------------------------------------------------- people: names follow room-presence entities
     p.doc["people"] = [{"name": "Alex", "entity": "sensor.alex_phone_area"}]
@@ -136,6 +140,13 @@ def build() -> Plan:
              error="binary_sensor.robot_problem")
     p.device("washer", "appliance", (2.5, 20), type="washer", name="Washer", running="binary_sensor.washer_running",
              progress="sensor.washer_progress", remaining="sensor.washer_remaining")
+    p.device("living_tv_player", "media", (35.2, 21.2), entity="media_player.living_tv", name="TV", media_type="tv", size=1.5)
+    p.device("living_temperature", "reading", (41, 29.4), entity="sensor.living_temperature", sensor_type="auto", size=1.6)
+    p.device("bedroom_co2", "reading", (4, 30.4), entity="sensor.bedroom_co2", sensor_type="auto", size=1.6)
+    p.device("hall_smoke", "alarm", (16, 18.8), entity="binary_sensor.hall_smoke", alarm_type="smoke", name="Smoke alarm",
+             battery="sensor.hall_smoke_battery")
+    p.device("bath_leak", "alarm", (11.7, 21.1), entity="binary_sensor.bath_leak", alarm_type="leak", name="Leak sensor")
+    p.device("living_blinds", "cover", (36, 31.1), entity="cover.living_blinds", name="Living blinds", length=6, cover_type="blind")
 
     p.label("label_porch", "Porch", (28, 34.4), size=0.9)
     return p

@@ -3,7 +3,7 @@ export type Pt = [number, number];
 export interface Room { id: string; name?: string; area?: string; polygon: Pt[]; label_at?: Pt; managed_by?: string }
 export interface Wall { id: string; a: Pt; b: Pt; thickness: number; exterior?: boolean; style?: string; managed_by?: string }
 export interface Opening {
-  id: string; kind: "door" | "window" | "slider" | "garage_door" | "opening" | "barn_door";
+  id: string; kind: "door" | "double_door" | "french_door" | "pocket_door" | "bifold" | "bypass" | "barn_door" | "dutch_door" | "gate" | "window" | "casement" | "bay_window" | "slider" | "garage_door" | "opening";
   a: Pt; b: Pt; entity?: string; lock?: string; hinge?: Pt; swing_to?: Pt; cut?: boolean; managed_by?: string;
 }
 export interface Light {
@@ -24,7 +24,7 @@ export interface Zone {
 export interface Label { id: string; text: string; at: Pt; size?: number; managed_by?: string }
 /** Live widgets: thermostats, vacuums, energy panels, cars, appliance status badges (see devices.ts). */
 export interface Device {
-  id: string; kind: "thermostat" | "vacuum" | "energy" | "car" | "appliance"; at: Pt; name?: string; rotate?: number; size?: number;
+  id: string; kind: "thermostat" | "vacuum" | "energy" | "car" | "appliance" | "media" | "reading" | "alarm" | "cover"; at: Pt; name?: string; rotate?: number; size?: number;
   variant?: "simple" | "full" | "minisplit" | "hot_tub"; entity?: string;     // hot_tub: a thermostat drawn as the hot tub panel
   navigate?: string;                                                                   // tap opens this dashboard path instead of more-info
   heating?: string; status?: string; soak?: string; cancel?: string; jets?: string; lights?: string;   // hot tub
@@ -34,6 +34,10 @@ export interface Device {
   min_power?: number;                                                                  // appliance: running = power sensor >= this many W
   power?: string; energy?: string; cost?: string; period?: string; circuits?: string[]; max_power?: number; top?: number;   // energy
   lock?: string; level?: string; range?: string; tracker?: string; charging?: string; footprint?: [number, number];        // car
+  media_type?: "auto" | "tv" | "speaker"; hide_off?: boolean;                          // media player
+  sensor_type?: string; warn_above?: number; alarm_above?: number; warn_below?: number; alarm_below?: number;   // reading
+  alarm_type?: string; hide_ok?: boolean;                                              // alarm (battery: low-battery badge)
+  length?: number; cover_type?: "blind" | "curtain";                                   // cover
   managed_by?: string;
 }
 export interface PlanObject {

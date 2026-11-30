@@ -20,14 +20,14 @@ clockwise from plan-up (0 = north/up, 90 = east). Points are [x, y]; polygons ar
 Every item has a unique lowercase id ([a-z0-9][a-z0-9_-]*) across the whole plan. Collections per floor:
 - rooms: {id, name, area?, polygon, label_at?}   (inside faces of the walls)
 - walls: {id, a, b, thickness, exterior?}        (centre line)
-- openings: {id, kind: door|window|slider|garage_door|barn_door|opening, a, b, entity?, lock?, hinge?, swing_to?}
+- openings: {id, kind: door|double_door|french_door|pocket_door|bifold|bypass|barn_door|dutch_door|gate|window|casement|bay_window|slider|garage_door|opening, a, b, entity?, lock?, hinge?, swing_to?}
 - lights: {id, at | path, entity (light.*/switch.*), fan?, model?, finish?, glass?, size?, rotate?}
 - sensors: ld2450 radar {id, kind: ld2450, at, heading, fov: 120, range: 19.7, device (ESPHome node name), coverage: [room ids],
   status: proposed|active|disabled, mirror?}; presence {id, kind: motion|occupancy|presence|ld2410|mmwave, at, entity,
   rooms: [room ids]}; camera {id, kind: camera, at, heading, fov, range, entity}
 - zones: {id, kind: zone|ignore, name, polygon, hold_s?, min_dwell_s?, active_when? (ignore zones: only while entity on)}
 - labels: {id, text, at, size?}
-- devices: {id, kind: thermostat|vacuum|energy|car|appliance, at, entity?/...}
+- devices: {id, kind: thermostat|vacuum|energy|car|appliance|media|reading|alarm|cover, at, entity?/...}
 - objects (furniture): {id, type: bed|sofa|chair|table|desk|cabinet|counter|island|toilet|tub|shower|sink|fridge|range|washer|
   dryer|dishwasher|tv|rug|plant|car|stairs|rect|circle|polygon|text, at, w?, d?, rotate?}
 Build order that works: rooms -> walls -> openings -> lights matched to light.* entities -> sensors -> zones."""

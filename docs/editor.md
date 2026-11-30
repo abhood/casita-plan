@@ -105,13 +105,44 @@ The cog button opens:
 Lights are drawn from a parametric fixture library. Choose a model, then its options (finish, glass, number of arms,
 bulbs or blades, shade and so on):
 
-- **Ceiling:** recessed can, square recessed, flush dome, drum, semi-flush bowl, spot, bare bulb
-- **Pendants and chandeliers:** outline pendant, globe pendant, metal dome pendant, faceted pendant, chandelier
-- **Vanity:** vanity bar. **Fans:** ceiling fan, with or without a light kit.
-- **Lamps:** table lamp, sphere lamp, floor lamp, arc floor lamp
-- **Outdoor:** wall lantern, up/down sconce, flood light
-- **Strings and strips:** market string lights, fairy lights, LED strip. These follow a path instead of a point.
-- **Cameras:** bullet, turret, dome, dual-lens PTZ, video doorbell, indoor pan-tilt
+- **Ceiling:** recessed can, square recessed, flush dome, drum, semi-flush bowl, spot, bare bulb, track light (1-8 heads),
+  LED panel / troffer, crystal flush mount, skylight / light tube
+- **Pendants and chandeliers:** outline pendant, globe pendant, metal dome pendant, faceted pendant, chandelier, LED
+  ring / halo (1-3 rings), sputnik, cage pendant, lantern pendant, drum pendant, linear / island pendants (1-8, or one
+  LED bar), multi-pendant cluster
+- **Wall** (rotate so the wall is to the north): sconce with shade, cylinder up/down sconce, swing-arm lamp, picture
+  light, backlit mirror
+- **Vanity:** vanity bar (1-6 lights)
+- **Fans:** ceiling fan (3-8 blades; paddle, palm-leaf, propeller or aerofoil blades; with or without a light kit), fan
+  with a drum shade (fandelier), large industrial (HVLS) fan, pedestal / desk fan, bath exhaust fan. The blades spin
+  at the fan's speed.
+- **Lamps:** table lamp, sphere lamp, floor lamp, arc floor lamp, desk / task lamp, tripod floor lamp, torchiere,
+  bedside lamps (a pair on one entity)
+- **Outdoor:** wall lantern, up/down sconce, flood light, bollard / path light, post lantern, landscape spotlight, step
+  light
+- **Strings and strips:** market string lights, fairy lights, LED strip, neon flex / cove light, rope light. These
+  follow a path instead of a point.
+- **Cameras:** bullet, turret, dome, dual-lens PTZ, video doorbell, indoor pan-tilt, floodlight camera, PTZ dome,
+  battery / cube camera
+
+![Every light, fan and camera in the library, on and off](images/library-lights.png)
+
+### Doors, windows and furniture
+
+The door / window tool places any opening kind: door, double door, French door, pocket door, bifold, bypass (closet)
+doors, barn door, Dutch door, gate, window, casement window, bay window, slider, garage door, or a plain opening.
+Swinging kinds get a hinge and a swing side (**Flip swing side** in the inspector). With a contact sensor they show
+open and closed live: leaves swing, pocket doors slide into the wall, bifolds fold, bypass panels slide over each other.
+
+![Every opening kind, closed (top) and open (bottom)](images/library-openings.png)
+
+Furniture comes in groups (living, dining & kitchen, bedroom, bath & laundry, office & utility, fitness & play,
+outdoor, structure), about 80 types in all; see [plan-format.md](plan-format.md#objects). Each has a sensible
+default size; set width, depth, rotation and colour in the inspector.
+
+![The furniture library](images/library-furniture.png)
+
+To see the whole library at once, open the dev harness with `?catalog` ([development.md](development.md)).
 
 ### Keyboard
 

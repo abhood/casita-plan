@@ -33,6 +33,24 @@ All notable changes are listed here. Versions follow [Semantic Versioning](https
 - Card: `floor` and `background` options.
 - Panel and card follow the Home Assistant language; Spanish and German translations of the main UI.
 
+### Design library
+
+- Lights: track lights, LED panels, crystal flush mounts, skylights, LED rings, sputnik, cage, lantern, drum, linear
+  and cluster pendants; a new Wall category (shaded and cylinder sconces, swing-arm lamp, picture light, backlit
+  mirror); desk, tripod, torchiere and paired bedside lamps; bollards, post lanterns, landscape spots and step lights;
+  neon flex and rope light.
+- Fans: blade shapes (paddle, palm leaf, propeller, aerofoil), fandelier, industrial HVLS, pedestal and bath exhaust
+  fans. Cameras: floodlight, PTZ dome, battery cube.
+- Doors and windows: double, French, pocket, bifold, bypass, Dutch, gate, casement and bay window, each animated open
+  and closed.
+- Furniture: about 80 types in eight groups (sectional, dining set with chairs, grand piano, bunk bed, crib, wardrobe,
+  freestanding tub, double vanity, treadmill, pool table, hot tub, pool, grill, patio set, trees, ...); a grouped
+  drop-down in the editor.
+- Device widgets: media player (with transport, volume and source controls), sensor reading with colour thresholds,
+  safety alarm (smoke, CO, leak, glass, freeze, gas, siren), blinds / curtains with position and tilt controls; nine
+  more appliance types.
+- The dev harness's `?catalog` page shows the whole library; the smoke test covers it.
+
 ### Testing
 
 - Integration tests against Home Assistant in CI, recording replay tests, and a Playwright smoke test of the panel,

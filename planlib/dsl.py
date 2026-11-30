@@ -70,7 +70,7 @@ class Plan(_BasePlan):
 
     # ----------------------------------------------------------------- builders
     def device(self, id: str, kind: str, at, **kw) -> dict:
-        """A live widget: thermostat, vacuum, energy panel, car or appliance status badge."""
+        """A live widget: thermostat, vacuum, energy panel, car, appliance status, media player, sensor reading, safety alarm or blind."""
         return self._upsert("devices", {"id": id, "kind": kind, "at": _pt(at), **kw})
 
     def room(self, id: str, polygon, name: str | None = None, area: str | None = None, **kw) -> dict:
