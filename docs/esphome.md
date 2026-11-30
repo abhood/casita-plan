@@ -59,20 +59,41 @@ If the XIAO is not detected over USB, hold **BOOT**, tap **RESET**, release **BO
 Home Assistant discovers the node (*Settings → Devices & services → ESPHome*). Accept it, and paste the node's
 `api_key` when asked. If discovery does not work, add the ESPHome integration by hand using the node's IP address.
 
-## 4. Keep the target entities out of the recorder
+## 4. Keep radar data out of the recorder
 
-Each node publishes target X, Y and speed up to 10 times a second. Recording that would add hundreds of thousands of
-rows a day to your database, and nothing needs the history. Add this to `configuration.yaml` (the recorder has no UI
-for it) and restart:
+Each node sends up to 10 frame events a second, and publishes target X, Y and speed. Recording that would add hundreds
+of thousands of rows a day to your database, and nothing needs the history. Add this to `configuration.yaml` (the
+recorder has no UI for it) and restart:
 
 ```yaml
 recorder:
   exclude:
+    event_types:
+      - esphome.casita_plan_frame
     entity_globs:
       - sensor.radar_*_target_*
 ```
 
 Adjust the glob if your node names don't start with `radar-`.
+
+## Frame events
+
+Every `update_interval` (when something changed, and at least once a second), the node fires one Home Assistant event
+with all three targets:
+
+```yaml
+event_type: esphome.casita_plan_frame
+data:
+  device: radar-living                 # the node name: matched to the radar's `device` in the plan
+  f: "812,2410,0;0,0,0;0,0,0"          # x,y,speed per target in mm and mm/s; 0,0,0 = no target
+```
+
+Casita Plan prefers these over the per-target entities: one message per update instead of nine state changes, and
+the three targets always belong to the same radar frame. The radar's Health (in the panel) shows which it is using.
+ESPHome devices may fire `esphome.*` events without the *Allow the device to perform Home Assistant actions* option.
+
+To use the per-target entities only, set `frame_events: "false"`. To keep the frames but hide the nine target
+entities from Home Assistant, set `targets_internal: "true"`.
 
 ## What the node exposes
 
@@ -92,8 +113,9 @@ With `node_name: radar-living`, the entity ids come out as `…radar_living_…`
 | `text_sensor.radar_living_radar_firmware` | LD2450 firmware version |
 | `sensor.radar_living_wifi_signal` | Diagnostic |
 
-Casita Plan finds the target entities from the radar's **ESPHome device (node name)** in the editor: `radar-living`
-becomes `sensor.radar_living_target_1_x` and so on. If you renamed entities, set `entity_prefix` on the sensor in the
+Casita Plan finds the radar from its **ESPHome device (node name)** in the editor: frame events carry it as `device`,
+and `radar-living` becomes `sensor.radar_living_target_1_x` and so on for the entities. The panel's Radar tools list
+every device with LD2450 target entities, so you can place one without typing its name. If you renamed entities, set `entity_prefix` on the sensor in the
 plan, or list every entity under `entities:`; see [plan-format.md](plan-format.md#sensors).
 
 ## Package settings
@@ -104,6 +126,8 @@ Set these in the node file's `substitutions:` to override the package defaults:
 |---|---|---|
 | `update_interval` | `100ms` | X/Y are published at most this often, but a target disappearing (0 or NaN) is always sent at once. ESPHome's own LD2450 default is 1 s, which is too slow for smooth dots. |
 | `external_antenna` | `ALWAYS_OFF` | `ALWAYS_ON` switches the XIAO's RF switch to the U.FL connector. |
+| `frame_events` | `"true"` | Fire `esphome.casita_plan_frame` events (see [Frame events](#frame-events)). |
+| `targets_internal` | `"false"` | `"true"` keeps the target X / Y / speed sensors inside the node (frames only). |
 
 Other details: logging goes to the USB port only (`baud_rate: 0`), because the UART is used by the radar. The XIAO's
 RF switch is powered on at boot (GPIO3 low), and the fallback hotspot is `<friendly_name> Fallback`, with a captive
@@ -114,5 +138,6 @@ portal.
 - **Radar Link off, no targets:** TX and RX are swapped, or the radar has no 5 V (the XIAO must be USB-powered).
 - **Targets in the wrong place on the plan:** that is placement, not firmware; see
   [radar-placement.md](radar-placement.md).
+- **Health says "entities", not "frames":** the node runs an older package, or `frame_events` is off. Re-flash it.
 - **Dots move in steps / lag:** check Wi-Fi signal (below about −75 dBm is marginal); consider the external antenna.
 - More in [troubleshooting.md](troubleshooting.md).

@@ -35,11 +35,20 @@ integration and the Python library all read and write the same file:
 
 ## Tracking
 
-The integration subscribes to the target entities of every LD2450 sensor in the plan (status not `disabled`). At most
-10 times a second it reads all targets, converts them from the radar's frame (mm, x = right, y = forward) into plan
+The integration listens for `esphome.casita_plan_frame` events from the radar nodes (one event per radar frame, all
+three targets), and falls back to the target entities of every LD2450 sensor in the plan (status not `disabled`). At
+most 10 times a second it reads all targets, converts them from the radar's frame (mm, x = right, y = forward) into plan
 feet using the radar's mount point, heading and mirror flag, and drops points outside the radar's coverage rooms or
-inside ignore zones. It then merges detections of the same person seen by several radars, and updates smoothed tracks.
+inside active ignore zones. It then merges detections of the same person seen by several radars, assigns them to
+tracks (Hungarian algorithm) and smooths each with a Kalman filter. There is one tracker per floor. Room and zone
+transitions are fired as `casita_plan_transition` events and drive event entities.
 See [tracking.md](tracking.md).
+
+Alongside the tracker the engine keeps per-radar health, a decaying detection heatmap, an optional learn-mode grid for
+ignore-zone suggestions, and an optional frame recorder. The websocket API exposes these to the panel, together with
+the pose solver (calibration wizard) and the coverage analysis, both in `core/`. Services (`get_plan`, `upsert`,
+`remove`, `validate`) let scripts and AI assistants edit the plan through the same validation and revision check as
+the editor.
 
 Live tracks go only to websocket subscribers (the panel and cards). They are never written to the recorder. Room and
 zone counts become entities.

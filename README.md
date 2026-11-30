@@ -12,14 +12,20 @@ real `occupied` and `people` entities you can use in automations.
 - **Sidebar panel and Lovelace card.** Lights glow with their brightness and colour, fans spin, and doors, windows,
   locks and garage doors show their state. Rooms tint when occupied. Tap a light to toggle it, or long-press for
   more-info.
-- **Editor inside Home Assistant.** Draw walls, rooms, zones and ignore zones. Place lights, radars, PIR sensors and
-  cameras, and pick their entities with Home Assistant's own entity picker. Includes undo/redo, snapping and
-  revision-checked saves.
+- **Editor inside Home Assistant.** Trace a floor plan image scaled from one known length, draw walls, click inside
+  them to make rooms, put doors and windows on the walls, add furniture, zones and ignore zones. Place lights, radars,
+  PIR sensors and cameras. Multiple floors, metric or imperial, snapping, measuring, multi-select, copy/paste,
+  undo/redo and revision-checked saves.
 - **Multi-radar tracking.** Each radar's targets are transformed into plan coordinates, clipped to the rooms the radar
-  should see (24 GHz goes through drywall), filtered through ignore zones, fused across radars and smoothed into
-  tracks. PIR and presence sensors keep still people's tracks alive.
+  should see (24 GHz goes through drywall), filtered through ignore zones, fused across radars, matched to people with
+  the Hungarian algorithm and smoothed by a Kalman filter. Presence sensors and zone holds keep still people on the
+  plan, and a phone's room presence can name them.
+- **Radar tools.** Find radars in Home Assistant and place them; a calibration wizard (stand in a few spots, click
+  where you are); coverage analysis per room; a detection heatmap; learned and conditional ignore zones; radar health;
+  frame recording with offline replay.
 - **Entities for automations.** `binary_sensor.plan_<room>_occupied`, `sensor.plan_<room>_people`, the same for every
-  zone you draw, and `sensor.plan_house_people`.
+  zone you draw, zone dwell time, `sensor.plan_<person>_room`, `event.plan_<room>_movement` (enter / leave, and through
+  which door), and `sensor.plan_house_people`. Services let scripts and AI assistants read and edit the plan.
 - **Hardware you can build.** An ESPHome package for the radar node, and a printable, support-free enclosure with a
   snap-in base and a wall bracket that clicks round in 15° steps.
 - **Scriptable.** The plan is plain YAML. `planlib`, a small Python library, can generate or update it without

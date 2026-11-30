@@ -32,13 +32,18 @@ floors:
     labels: [...]
     devices: [...]
     objects: [...]
-background:                         # optional image under everything
+background:                         # optional image under the first floor
   image: floorplan.svg              # a file in /config/casita_plan/ or /config/casita_plan/assets/
   extent: [-3, -3, 47, 36]          # where the image's corners land, in feet
-tracking: {}                        # optional tracker tuning, see tracking.md
+display_units: ft                   # ft | m: what the editor shows and accepts (the file is always in feet)
+people:                             # optional: names for tracks, see tracking.md#naming-people
+  - name: Alex
+    entity: sensor.alex_phone_area
+tracking: {}                        # optional tracker tuning, see tracking.md#tuning
 ```
 
-Only the **first floor** is used today.
+Every floor is tracked and drawn; the panel and cards switch between them. A floor other than the first can carry its
+own `background:` (same keys). Floor ids must be unique.
 
 ## Common rules
 
@@ -181,9 +186,17 @@ Other kinds, `contact` and `other`, are drawn but take no part in tracking.
   kind: zone                     # zone -> entities; ignore -> radar detections inside are dropped
   name: Couch
   polygon: [[22, 24], [36, 24], [36, 27.5], [22, 27.5]]
+  min_dwell_s: 5                 # optional: only count someone after they stay this long
+  hold_s: 600                    # optional: keep a person who sat here for up to this long after the radar loses them
+
+- id: living_fan_ignore
+  kind: ignore
+  polygon: [[27, 21], [31, 21], [31, 25], [27, 25]]
+  active_when: fan.living_fan    # optional: only ignore while this entity is on...
+  active_state: "on"             # ...or in exactly this state
 ```
 
-Zones can overlap rooms and each other. Ignore zones apply to every radar.
+Zones can overlap rooms and each other. Ignore zones apply to every radar on their floor.
 
 ## labels
 
@@ -210,8 +223,21 @@ its detail card; `navigate: /dashboard-path` opens a dashboard instead.
 
 ## objects
 
-`objects` (furniture and the like: `id`, `type`, `at`, `rotate`) is accepted and kept, but not drawn yet. Furniture
-currently belongs in the background image.
+Furniture and fixtures, drawn on the *Furniture* layer:
+
+```yaml
+- id: living_sofa
+  type: sofa
+  at: [29, 26.2]                 # centre
+  w: 9                           # width (along x before rotation), ft; default per type
+  d: 3.2                         # depth, ft
+  rotate: 180                    # degrees clockwise
+  color: "#3b4552"               # optional fill
+```
+
+`type`: bed · sofa · chair · table · desk · cabinet · counter · island · toilet · tub · shower · sink · fridge · range ·
+washer · dryer · dishwasher · tv · rug · plant · car · stairs · rect · circle, plus `polygon` (with `polygon:` instead
+of `at`/`w`/`d`) and `text` (with `text:` and `size`).
 
 ## tracking
 

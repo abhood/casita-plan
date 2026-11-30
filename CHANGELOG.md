@@ -4,6 +4,40 @@ All notable changes are listed here. Versions follow [Semantic Versioning](https
 
 ## [Unreleased]
 
+### Radar and tracking
+
+- Radar nodes send one `esphome.casita_plan_frame` event per frame (all three targets); the engine prefers it over
+  the per-target entities. New package substitutions `frame_events` and `targets_internal`.
+- Hungarian assignment and a Kalman filter with range-dependent measurement noise (`filter: alpha_beta` keeps the old
+  filter); inverse-variance fusion across radars.
+- Every floor is tracked, one tracker per floor.
+- Zones: `min_dwell_s` and `hold_s`. Ignore zones: `active_when` / `active_state`.
+- Transitions (`new`, `room` with the `via` door, `zone_enter`, `zone_leave`, `lost`) are fired as
+  `casita_plan_transition`.
+- People naming from room-presence entities (`people:` in the plan).
+- New entities: `event.plan_*_movement`, `sensor.plan_*_dwell`, `sensor.plan_<person>_room`; occupied sensors gain
+  `floor` and `names`.
+- Radar tools in the panel: discovery and placing, calibration wizard (pose solver), coverage analysis and auto
+  coverage, detection heatmap, learned ignore zones, health, frame recording. `tools/replay.py` replays recordings.
+- Services `get_plan`, `upsert`, `remove`, `validate` (for scripts and AI assistants); diagnostics download.
+
+### Designer
+
+- Onboarding for an empty plan; background image upload and scaling from a known length; per-floor backgrounds.
+- Multiple floors (switch, add, rename, delete).
+- Door / window tool snapping to walls, swing and hinge flips; auto room from walls; measure tool; corner snapping;
+  live lengths and room areas.
+- Shift-click multi-select with align, duplicate, delete; copy / paste / duplicate shortcuts; arrow-key nudging.
+- Furniture layer and tool; metric display; settings panel with tracking settings and people names; tray of lights
+  not yet on the plan.
+- Card: `floor` and `background` options.
+- Panel and card follow the Home Assistant language; Spanish and German translations of the main UI.
+
+### Testing
+
+- Integration tests against Home Assistant in CI, recording replay tests, and a Playwright smoke test of the panel,
+  editor and card.
+
 ## [0.1.0] - first public release
 
 - Home Assistant integration: plan storage with revision-checked saves and backups, websocket API, sidebar panel and

@@ -29,11 +29,23 @@ demo plan must match its build script.
 ## Checks
 
 ```sh
-pytest -q                                    # model, DSL, tracker, vendored-core check
+pytest -q                                    # model, DSL, tracker, replay, vendored-core check
 cd frontend && npm run typecheck             # tsc --noEmit
+cd frontend && npm run smoke                 # Playwright: panel, editor and card render without errors
 ```
 
-CI (`.github/workflows/`) also runs **hassfest** and the **HACS** validation action.
+CI (`.github/workflows/`) also runs:
+
+- **integration tests** (`tests/integration/`) against a real Home Assistant, with
+  `pytest-homeassistant-custom-component`: entities, frame events to occupancy, services, websocket tools and
+  diagnostics. They need Linux and the Python version Home Assistant requires. Locally, run them in WSL or the
+  devcontainer:
+  `pip install pytest-homeassistant-custom-component home-assistant-frontend && pytest tests/integration -o asyncio_mode=auto`.
+  Without that package installed, plain `pytest` skips them.
+- **hassfest** and the **HACS** validation action.
+
+To tune the tracker against real data, record frames in the panel (Radar tools → Record) and replay them with
+`tools/replay.py`; see [tracking.md](tracking.md#recording-and-replay).
 
 ## The dev harness (frontend without Home Assistant)
 
@@ -55,6 +67,11 @@ Open <http://localhost:8765/frontend/harness/index.html>. Query flags:
 | `?tap=<id>` | open a widget's detail card |
 | `?w=800&h=600` | fixed size |
 | `?dimoff`, `?unlocked` | alternative states |
+| `?side=radar` / `settings` / `lights` | open a side panel |
+| `?tool=measure` / `add-opening` / `auto-room` …, `?multi=a,b` | start with a tool or a multi-selection |
+| `?cal=radar_living` | open the calibration wizard |
+| `?layers=heatmap,analysis` | turn extra layers on |
+| `?empty`, `?metric`, `?learn` | an empty plan (onboarding), metric display, learn mode running |
 
 The README screenshots come from this harness, rendered with headless Chrome or Edge:
 
@@ -86,3 +103,11 @@ Restart Home Assistant after Python changes. Frontend-only changes need just a b
 - Python: type hints, `from __future__ import annotations`, 140-column lines (see `pyproject.toml`).
 - TypeScript: strict mode; Lit elements; plan coordinates in feet everywhere. Convert to pixels only in the view.
 - Keep `planlib` free of Home Assistant imports. It must run standalone and in tests.
+
+## Translations
+
+The panel and card take their language from the Home Assistant user profile. Strings are keyed by their English text in
+[`frontend/src/i18n.ts`](../frontend/src/i18n.ts), so anything untranslated falls back to English. Spanish and German
+cover the toolbar, tools, layers, multi-select and onboarding. To add a language, copy a table, translate the values,
+register it in `TABLES`, and check it in the harness with `?lang=<code>`. The integration's own strings (config flow,
+services) are in `custom_components/casita_plan/translations/`.

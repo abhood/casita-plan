@@ -1,22 +1,45 @@
-# Entities and automations
+# Entities, events and automations
 
-All entities belong to one device, **Casita Plan**. Entity ids are fixed, built from the room or zone `id` in the plan.
+All entities belong to one device, **Casita Plan**. Entity ids are fixed, built from the room or zone `id` in the plan
+(or the person's name), across every floor.
 
 ## Which entities you get
 
 | Entity | Created for | State | Attributes |
 |---|---|---|---|
-| `binary_sensor.plan_<room>_occupied` | every room covered by a radar (`coverage`) or by a presence sensor (`rooms`) | on while a confirmed track is in the room **or** any of its presence sensors is on | `people`, `radar_covered`, `presence_sensor_on` |
-| `binary_sensor.plan_<zone>_occupied` | every zone (`kind: zone`) | on while a confirmed track is inside | `people` |
+| `binary_sensor.plan_<room>_occupied` | every room covered by a radar (`coverage`) or by a presence sensor (`rooms`) | on while a confirmed track is in the room **or** any of its presence sensors is on | `people`, `radar_covered`, `presence_sensor_on`, `floor`, `names` |
+| `binary_sensor.plan_<zone>_occupied` | every zone (`kind: zone`) | on while a confirmed track is inside (after `min_dwell_s`, held for `hold_s`) | `people`, `names` |
 | `sensor.plan_<room>_people` | every radar-covered room | confirmed tracks in the room | |
 | `sensor.plan_<zone>_people` | every zone | confirmed tracks in the zone | |
+| `sensor.plan_<zone>_dwell` | every zone | seconds the longest-present person has been in it (0 when empty) | |
 | `sensor.plan_house_people` | always | all confirmed tracks | |
+| `sensor.plan_<person>_room` | every entry under `people:` | room id of the track carrying that name, or unknown | |
+| `event.plan_<room>_movement` | every radar-covered room | fires `enter` / `leave` | `from` / `to`, `via` (door or opening), `person`, `track` |
+| `event.plan_<zone>_movement` | every zone | fires `enter` / `leave` | `person`, `track` |
 
-- Rooms only covered by presence sensors get an `occupied` entity but no `people` count, because a PIR cannot count.
-- Adding, removing or renaming a room, zone or sensor's coverage reloads the integration, so the entities follow the
-  plan.
+- Rooms only covered by presence sensors get an `occupied` entity but no `people` count or movement events, because a
+  PIR cannot count.
+- Adding, removing or renaming a room, zone, person or sensor coverage reloads the integration, so the entities follow
+  the plan.
 - A track counts once it is **confirmed** (seen in at least two updates). One-off ghost points never reach the
   entities.
+
+## The transition event
+
+Every room change, zone enter / leave, new track and lost track is also fired on the event bus as
+`casita_plan_transition`:
+
+```yaml
+event_type: casita_plan_transition
+data:
+  type: room            # new | room | zone_enter | zone_leave | lost
+  track: 3
+  from: hall
+  to: master_bedroom
+  via: master_door      # the opening the track passed within doorway_ft of (room changes only)
+  name: Alex            # when the track is named (see tracking.md#naming-people)
+  floor: main
+```
 
 ## Using them
 
@@ -27,20 +50,77 @@ triggers:
   - trigger: state
     entity_id: binary_sensor.plan_couch_occupied
     to: "on"
-    for: "00:00:05"
 actions:
   - action: light.turn_on
     target: {entity_id: light.reading_lamp}
 ```
 
+Direction-aware, with the movement event entity:
+
+```yaml
+triggers:
+  - trigger: state
+    entity_id: event.plan_master_bedroom_movement
+conditions:
+  - condition: template
+    value_template: >
+      {{ trigger.to_state.attributes.event_type == 'enter'
+         and trigger.to_state.attributes.via == 'master_door' }}
+actions:
+  - action: light.turn_on
+    target: {entity_id: light.bedside_left}
+    data: {brightness_pct: 10}
+```
+
+Or with the bus event:
+
+```yaml
+triggers:
+  - trigger: event
+    event_type: casita_plan_transition
+    event_data: {type: room, to: kitchen}
+```
+
 Ideas:
 
-- **Zones for intent:** "someone on the couch" dims the lights for TV; "someone at the desk" turns on the desk lamp;
-  "someone at the bathroom door at night" turns on the night light.
+- **Zones for intent:** "someone on the couch for 5 s" (`min_dwell_s: 5`) dims the lights for TV; "someone at the
+  desk" turns on the desk lamp; "someone at the bathroom door at night" turns on the night light.
+- **Direction:** entering the bedroom through the hall door at night turns on a dim light; leaving through it turns
+  the room off at once.
 - **Fast lights-off:** when a room's people count drops to 0 at the same moment a neighbouring room's count goes up,
   the person walked out, so the lights can go off at once instead of waiting for a timeout. The blueprint below does
   this.
+- **Dwell:** `sensor.plan_desk_dwell` above 3600 reminds you to stand up.
+- **Who:** `sensor.plan_alex_room` follows a named person room to room.
 - **Counting:** `sensor.plan_house_people` > 1 holds a "guests" scene.
+
+## Services (for scripts and AI assistants)
+
+The integration registers services that return data, so a script, or an AI assistant connected through Home
+Assistant's MCP server, can read and edit the plan:
+
+| Service | Does | Returns |
+|---|---|---|
+| `casita_plan.get_plan` | the plan (optionally one `floor`), plus a short description of the format | `revision`, `plan`, `schema` |
+| `casita_plan.upsert` | add items, or merge fields into items with the same id (`null` removes a field); validated and saved as one revision | `revision`, `changes` |
+| `casita_plan.remove` | remove items by id | `revision`, `removed` |
+| `casita_plan.validate` | check a whole plan, or upserts against the current plan, without saving | `valid`, `errors` |
+
+`upsert` and `remove` take an optional `base_revision` and refuse the change if the plan moved on. `managed_by`
+tags the items (the editor then shows who added them).
+
+```yaml
+action: casita_plan.upsert
+data:
+  base_revision: 12
+  managed_by: llm
+  items:
+    - collection: lights
+      item: {id: porch, at: [28, 32.6], entity: light.porch, model: lantern}
+    - collection: zones
+      item: {id: desk, kind: zone, name: Desk, polygon: [[2, 2], [6, 2], [6, 5], [2, 5]], min_dwell_s: 10}
+response_variable: result
+```
 
 ## The room-lighting blueprint
 
@@ -74,5 +154,5 @@ and the main lights. Everything else is optional.
 
 ## Recorder
 
-The occupancy entities are cheap to record. The radar nodes' raw target entities are **not**; exclude them as shown in
-[esphome.md](esphome.md#4-keep-the-target-entities-out-of-the-recorder).
+The occupancy entities are cheap to record. The radar nodes' raw target entities and frame events are **not**;
+exclude them as shown in [esphome.md](esphome.md#4-keep-radar-data-out-of-the-recorder).

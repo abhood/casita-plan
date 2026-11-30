@@ -20,10 +20,15 @@ height: 420px
 | `padding` | `1` | Feet added around a room region. |
 | `height` | `420px` | Any CSS height. |
 | `layers` | see below | Turn layers on or off, e.g. `{coverage: true, labels: true, devices: false}`. |
-| `show_people_count` | `true` | The "2 people" badge in the corner, shown while anyone is tracked. |
+| `show_people_count` | `true` | The "2 people" badge in the corner, shown while anyone on this floor is tracked. |
+| `floor` | first floor | Floor id to show. |
+| `background` | plan colour | CSS colour behind the plan, e.g. `transparent` or `var(--card-background-color)`. |
 
-Layer keys and their defaults: `background` ✓, `rooms` ✓, `walls` ✓, `openings` ✓, `lights` ✓, `sensors` ✓,
-`coverage` ✗, `cameras` ✓, `zones` ✓, `tracks` ✓, `raw` ✗, `labels` ✗, `devices` ✓.
+Layer keys and their defaults: `background` ✓, `objects` ✓, `rooms` ✓, `walls` ✓, `openings` ✓, `lights` ✓,
+`sensors` ✓, `coverage` ✗, `cameras` ✓, `zones` ✓, `tracks` ✓, `raw` ✗, `heatmap` ✗, `labels` ✗, `devices` ✓.
+
+The card follows the dashboard theme for its frame; the plan itself uses `--casita-plan-bg` (set it in a theme, or use
+`background`).
 
 ## Examples
 

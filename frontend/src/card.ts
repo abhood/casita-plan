@@ -1,4 +1,5 @@
 import { LitElement, css, html, nothing } from "lit";
+import { peopleCount, setLanguage } from "./i18n";
 import { assetUrl, getPlan, subscribePlan, subscribeTracks } from "./api";
 import "./plan-view";
 import type { Hass, LayerKey, PlanDoc, Pt, TrackPayload } from "./types";
@@ -81,6 +82,7 @@ export class CasitaPlanCard extends LitElement {
   }
 
   protected render() {
+    setLanguage(this.hass);
     if (!this._cfg) return nothing;
     const fid = this._plan?.floors.find((f) => f.id === this._cfg.floor)?.id ?? this._plan?.floors[0]?.id;
     const people = this._tracks.tracks.filter((t) => t.confirmed && (!t.floor || t.floor === fid)).length;
@@ -89,7 +91,7 @@ export class CasitaPlanCard extends LitElement {
       <div class="wrap" style=${`height:${this._cfg.height ?? "420px"};${bgStyle}`}>
         <casita-plan-view .hass=${this.hass} .plan=${this._plan} .tracks=${this._tracks} .layers=${this.layers()} .bgUrl=${this._bg}
           .region=${this.region()} .floorId=${fid}></casita-plan-view>
-        ${this._cfg.show_people_count !== false && people ? html`<div class="count">${people} ${people === 1 ? "person" : "people"}</div>` : nothing}
+        ${this._cfg.show_people_count !== false && people ? html`<div class="count">${peopleCount(people)}</div>` : nothing}
       </div>
     </ha-card>`;
   }

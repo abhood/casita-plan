@@ -12,11 +12,11 @@ const states = {
   "light.master_fan_light": on({brightness:180}), "fan.master_fan": S("on",{percentage:33,percentage_step:33.333333,friendly_name:"Master fan"}),
   "light.bedside_left": on({rgb_color:[255,120,60], brightness:90}), "light.bedside_right": S("off"),
   "light.bathroom_vanity": on(), "light.bathroom_shower": S("off"), "light.bedroom_light": S("off"), "light.hall": on({brightness:120}),
-  "light.dining_chandelier": qs.get("dimoff") ? S("off") : on({color_temp_kelvin:2700}),
+  "light.dining_chandelier": qs.has("dimoff") ? S("off") : on({color_temp_kelvin:2700}),
   "light.kitchen_pendants": on({brightness:200}), "light.kitchen_under_cabinet": on({brightness:160}),
   "light.living_fan_light": S("off"), "fan.living_fan": S("on",{percentage:100,percentage_step:33.333333,friendly_name:"Living fan"}),
   "light.reading_lamp": on({brightness:140, color_temp_kelvin:2400}), "light.porch": on(),
-  "binary_sensor.front_door": S("off"), "lock.front_door": S(qs.get("unlocked") ? "unlocked" : "locked"),
+  "binary_sensor.front_door": S("off"), "lock.front_door": S(qs.has("unlocked") ? "unlocked" : "locked"),
   "binary_sensor.back_door": S("on"), "binary_sensor.master_window": S("off"), "binary_sensor.bedroom_window": S("off"),
   "binary_sensor.kitchen_window": S("on"), "binary_sensor.bathroom_motion": S("on"), "binary_sensor.bedroom_occupancy": S("off"),
   "camera.front_door": S("idle",{friendly_name:"Front door"}),
@@ -32,10 +32,10 @@ for (const [k, v] of Object.entries(states)) v.entity_id = k;
 let t = 0;
 const tracksMsg = () => ({ts: Date.now()/1000, present_rooms: ["bathroom"], raw: [{sensor:"radar_living",n:1,x:800,y:2400,speed:0}],
   health: {radar_living:{source:"frames",age:0.1,rate:9.8,targets:1,link:"on"}, radar_dining:{source:"entities",age:0.4,rate:4.1,targets:1,link:"on"},
-    radar_master_bedroom:{source:"none",age:null,rate:0,targets:0,link:null}}, learning: qs.get("learn") ? {active:true,remaining:420,points:57} : null,
+    radar_master_bedroom:{source:"none",age:null,rate:0,targets:0,link:null}}, learning: qs.has("learn") ? {active:true,remaining:420,points:57} : null,
   tracks: [{id:1,x:33+Math.sin(t)*4,y:28.5,vx:Math.cos(t)*2,vy:0,room:"living",zones:[],confirmed:true,sources:["radar_living"],age:5,stale:0,name:"Alex"},
            {id:2,x:24,y:7.5,vx:0,vy:0,room:"dining",zones:["dining_table"],confirmed:true,sources:["radar_dining"],age:5,stale:0}]});
-const hass = { states, user:{is_admin:true}, config:{unit_system:{temperature:"°F"}},
+const hass = { states, user:{is_admin:true}, language: qs.get("lang") || "en", locale: {language: qs.get("lang") || "en"}, config:{unit_system:{temperature:"°F"}},
   callWS: async (m) => {
     if (m.type==="casita_plan/plan/get") return {plan, can_edit:true};
     if (m.type==="auth/sign_path") return {path:"base.svg"};
@@ -60,6 +60,6 @@ if (qs.get("tap")) setTimeout(()=>{ const v = el.shadowRoot.querySelector("casit
 if (qs.get("edit")) setTimeout(()=>{ el.startEdit(); el._sel = qs.get("sel"); if (qs.get("tool")) el._tool = qs.get("tool"); if (qs.get("multi")) el._multi = qs.get("multi").split(","); if (qs.get("cal")) el.startCal(qs.get("cal")); }, 800);
 if (qs.get("side")) setTimeout(()=>{ el.openSide(qs.get("side")); }, 900);
 if (qs.get("layers")) setTimeout(()=>{ for (const k of qs.get("layers").split(",")) el.setLayer(k, true); }, 850);
-if (qs.get("empty")) { plan.floors[0] = {...plan.floors[0], rooms:[], walls:[], openings:[], lights:[], sensors:[], zones:[], objects:[], devices:[], labels:[]}; delete plan.background; }
-if (qs.get("metric")) plan.display_units = "m";
+if (qs.has("empty")) { plan.floors[0] = {...plan.floors[0], rooms:[], walls:[], openings:[], lights:[], sensors:[], zones:[], objects:[], devices:[], labels:[]}; delete plan.background; }
+if (qs.has("metric")) plan.display_units = "m";
 </script></body></html>

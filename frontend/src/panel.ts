@@ -5,6 +5,7 @@ import {
 } from "./api";
 import { DEVICE_KINDS } from "./devices";
 import { dist, fmtLen, parseLen, round4 } from "./geometry";
+import { peopleCount, setLanguage, t } from "./i18n";
 import "./inspector";
 import { OBJECT_TYPES } from "./objects";
 import "./plan-view";
@@ -563,6 +564,7 @@ export class CasitaPlanPanel extends LitElement {
 
   // ------------------------------------------------------------------------------------------------ render
   protected render() {
+    setLanguage(this.hass);
     const sel = this.selectedItem();
     const people = this._tracks.tracks.filter((t) => t.confirmed).length;
     const floors = this._plan?.floors ?? [];
@@ -573,35 +575,35 @@ export class CasitaPlanPanel extends LitElement {
       <div class="top">
         <ha-menu-button .hass=${this.hass} .narrow=${this.narrow}></ha-menu-button>
         <div class="title">Casita Plan</div>
-        ${floors.length > 1 || this._editing ? html`<select class="snap" title="Floor" @change=${(e: Event) => {
+        ${floors.length > 1 || this._editing ? html`<select class="snap" title=${t("Floor")} @change=${(e: Event) => {
             const el = e.target as HTMLSelectElement;
             if (el.value === "__add") { el.value = f!.id; this.addFloor(); } else this.setFloor(el.value); }}>
           ${floors.map((x) => html`<option value=${x.id} ?selected=${x === f}>${x.name ?? x.id}</option>`)}
-          ${this._editing ? html`<option value="__add">+ Add floor…</option>` : nothing}</select>` : nothing}
-        <div class="stat" title="People tracked by radar">${people} ${people === 1 ? "person" : "people"}</div>
+          ${this._editing ? html`<option value="__add">${t("+ Add floor…")}</option>` : nothing}</select>` : nothing}
+        <div class="stat" title=${t("People tracked by radar")}>${peopleCount(people)}</div>
         <div class="spacer"></div>
         ${this._editing ? html`
-          <div class="tools">${TOOLS.map(([t, icon, label]) => html`<button class="tool ${this._tool === t ? "on" : ""}" title=${label}
-            @click=${() => this.setTool(t)}><ha-icon icon=${icon}></ha-icon></button>`)}</div>
+          <div class="tools">${TOOLS.map(([tl, icon, label]) => html`<button class="tool ${this._tool === tl ? "on" : ""}" title=${t(label)}
+            @click=${() => this.setTool(tl)}><ha-icon icon=${icon}></ha-icon></button>`)}</div>
           ${this.renderToolOptions()}
-          <select class="snap" title="Snap" @change=${(e: Event) => (this._snap = Number((e.target as HTMLSelectElement).value))}>
-            ${[[1 / 12, '1"'], [0.25, '3"'], [0.5, '6"'], [1, "1'"], [0, "off"]].map(([v, l]) =>
-              html`<option value=${v} ?selected=${this._snap === v}>snap ${l}</option>`)}
+          <select class="snap" title=${t("Snap")} @change=${(e: Event) => (this._snap = Number((e.target as HTMLSelectElement).value))}>
+            ${[[1 / 12, '1"'], [0.25, '3"'], [0.5, '6"'], [1, "1'"], [0, t("off")]].map(([v, l]) =>
+              html`<option value=${v} ?selected=${this._snap === v}>${t("snap")} ${l}</option>`)}
           </select>
-          <button class="tool" title="Undo (Ctrl+Z)" ?disabled=${this.undo.length < 2} @click=${this.doUndo}><ha-icon icon="mdi:undo"></ha-icon></button>
-          <button class="tool" title="Redo (Ctrl+Y)" ?disabled=${!this.redo.length} @click=${this.doRedo}><ha-icon icon="mdi:redo"></ha-icon></button>
-          <button class="primary" ?disabled=${!this._dirty} @click=${this.save}>Save</button>
-          <button @click=${this.cancelEdit}>Done</button>` : html`
-          ${this._canEdit ? html`<button @click=${this.startEdit}><ha-icon icon="mdi:pencil"></ha-icon> Edit</button>` : nothing}`}
+          <button class="tool" title=${t("Undo (Ctrl+Z)")} ?disabled=${this.undo.length < 2} @click=${this.doUndo}><ha-icon icon="mdi:undo"></ha-icon></button>
+          <button class="tool" title=${t("Redo (Ctrl+Y)")} ?disabled=${!this.redo.length} @click=${this.doRedo}><ha-icon icon="mdi:redo"></ha-icon></button>
+          <button class="primary" ?disabled=${!this._dirty} @click=${this.save}>${t("Save")}</button>
+          <button @click=${this.cancelEdit}>${t("Done")}</button>` : html`
+          ${this._canEdit ? html`<button @click=${this.startEdit}><ha-icon icon="mdi:pencil"></ha-icon> ${t("Edit")}</button>` : nothing}`}
         ${this._canEdit ? html`
-          <button class="tool ${this._side === "radar" ? "on" : ""}" title="Radar tools: find radars, coverage, heatmap, learn ignore zones"
+          <button class="tool ${this._side === "radar" ? "on" : ""}" title=${t("Radar tools: find radars, coverage, heatmap, learn ignore zones")}
             @click=${() => this.openSide("radar")}><ha-icon icon="mdi:radar"></ha-icon></button>
-          ${this._editing ? html`<button class="tool ${this._side === "lights" ? "on" : ""}" title="Lights not on the plan yet"
+          ${this._editing ? html`<button class="tool ${this._side === "lights" ? "on" : ""}" title=${t("Lights not on the plan yet")}
             @click=${() => this.openSide("lights")}><ha-icon icon="mdi:lightbulb-question-outline"></ha-icon></button>` : nothing}
-          <button class="tool ${this._side === "settings" ? "on" : ""}" title="Plan settings: units, floors, background, people, tracking"
+          <button class="tool ${this._side === "settings" ? "on" : ""}" title=${t("Plan settings: units, floors, background, people, tracking")}
             @click=${() => this.openSide("settings")}><ha-icon icon="mdi:cog-outline"></ha-icon></button>` : nothing}
-        <button class="tool" title="Layers" @click=${() => (this._showLayers = !this._showLayers)}><ha-icon icon="mdi:layers-outline"></ha-icon></button>
-        <button class="tool" title="Fit" @click=${() => this.view()?.fit()}><ha-icon icon="mdi:fit-to-screen-outline"></ha-icon></button>
+        <button class="tool" title=${t("Layers")} @click=${() => (this._showLayers = !this._showLayers)}><ha-icon icon="mdi:layers-outline"></ha-icon></button>
+        <button class="tool" title=${t("Fit")} @click=${() => this.view()?.fit()}><ha-icon icon="mdi:fit-to-screen-outline"></ha-icon></button>
       </div>
       ${this._msg ? html`<div class="msg"><span>${this._msg}</span><button class="x" @click=${() => (this._msg = "")}>✕</button></div>` : nothing}
       ${this._multi.length && this._editing ? this.renderMultiBar() : nothing}
@@ -621,7 +623,7 @@ export class CasitaPlanPanel extends LitElement {
           @bg-scale=${(e: CustomEvent) => this.onBgScale(e.detail.a, e.detail.b)}></casita-plan-view>
         ${empty && this._canEdit && this._side === "none" ? this.renderWelcome() : nothing}
         ${this._showLayers ? html`<div class="layers">${LAYER_LABELS.map(([k, l]) => html`<label><input type="checkbox" .checked=${this._layers[k]}
-            @change=${(e: Event) => this.setLayer(k, (e.target as HTMLInputElement).checked)} />${l}</label>`)}
+            @change=${(e: Event) => this.setLayer(k, (e.target as HTMLInputElement).checked)} />${t(l)}</label>`)}
           ${this._layers.analysis && this._cov ? this.renderCoverageTable() : nothing}</div>` : nothing}
         ${showSide ? html`<aside class="side">
           ${this._side === "radar" ? this.renderRadarSide() : this._side === "settings" ? this.renderSettings()
@@ -651,31 +653,31 @@ export class CasitaPlanPanel extends LitElement {
 
   private renderMultiBar(): TemplateResult {
     const n = this.selectedItems().length;
-    const b = (how: "left" | "right" | "top" | "bottom" | "hcenter" | "vcenter", icon: string, t: string) =>
-      html`<button class="tool" title=${t} @click=${() => this.align(how)}><ha-icon icon=${icon}></ha-icon></button>`;
-    return html`<div class="multibar">${n} selected
+    const b = (how: "left" | "right" | "top" | "bottom" | "hcenter" | "vcenter", icon: string, tip: string) =>
+      html`<button class="tool" title=${t(tip)} @click=${() => this.align(how)}><ha-icon icon=${icon}></ha-icon></button>`;
+    return html`<div class="multibar">${t("{n} selected", { n })}
       ${b("left", "mdi:align-horizontal-left", "Align left")}${b("hcenter", "mdi:align-horizontal-center", "Align centres (horizontal)")}
       ${b("right", "mdi:align-horizontal-right", "Align right")}${b("top", "mdi:align-vertical-top", "Align top")}
       ${b("vcenter", "mdi:align-vertical-center", "Align centres (vertical)")}${b("bottom", "mdi:align-vertical-bottom", "Align bottom")}
-      <button class="tool" title="Duplicate (Ctrl+D)" @click=${() => { this.copy(); this.paste(); }}><ha-icon icon="mdi:content-duplicate"></ha-icon></button>
-      <button class="tool" title="Delete" @click=${() => this.deleteSelection()}><ha-icon icon="mdi:delete-outline"></ha-icon></button>
-      <button class="tool" title="Clear selection" @click=${() => { this._multi = []; }}><ha-icon icon="mdi:close"></ha-icon></button></div>`;
+      <button class="tool" title=${t("Duplicate (Ctrl+D)")} @click=${() => { this.copy(); this.paste(); }}><ha-icon icon="mdi:content-duplicate"></ha-icon></button>
+      <button class="tool" title=${t("Delete")} @click=${() => this.deleteSelection()}><ha-icon icon="mdi:delete-outline"></ha-icon></button>
+      <button class="tool" title=${t("Clear selection")} @click=${() => { this._multi = []; }}><ha-icon icon="mdi:close"></ha-icon></button></div>`;
   }
 
   private renderWelcome(): TemplateResult {
     return html`<div class="welcome">
-      <h2>Let's draw your home</h2>
+      <h2>${t("Let's draw your home")}</h2>
       <ol>
-        <li><b>Start from a picture</b> (optional): a floor plan, sketch or listing image.
-          <label class="filebtn">Upload image<input type="file" accept=".svg,.png,.jpg,.jpeg,.webp"
+        <li><b>${t("Start from a picture")}</b> ${t("(optional): a floor plan, sketch or listing image.")}
+          <label class="filebtn">${t("Upload image")}<input type="file" accept=".svg,.png,.jpg,.jpeg,.webp"
             @change=${(e: Event) => { const fl = (e.target as HTMLInputElement).files?.[0]; if (fl) this.uploadBackground(fl); }} /></label>
-          Then scale it from one wall whose length you know (Settings).</li>
-        <li><b>Draw the walls</b> <ha-icon icon="mdi:wall"></ha-icon>: click both ends. Ends snap to each other.</li>
-        <li><b>Make rooms</b> <ha-icon icon="mdi:format-color-fill"></ha-icon>: click inside each space the walls close.</li>
-        <li><b>Add doors and windows</b> <ha-icon icon="mdi:door"></ha-icon>, then place your <b>radars</b>
-          <button @click=${() => this.openSide("radar")}>find radars</button></li>
+          ${t("Then scale it from one wall whose length you know (Settings).")}</li>
+        <li><b>${t("Draw the walls")}</b> <ha-icon icon="mdi:wall"></ha-icon>${t(": click both ends. Ends snap to each other.")}</li>
+        <li><b>${t("Make rooms")}</b> <ha-icon icon="mdi:format-color-fill"></ha-icon>${t(": click inside each space the walls close.")}</li>
+        <li><b>${t("Add doors and windows")}</b> <ha-icon icon="mdi:door"></ha-icon>${t(", then place your")} <b>${t("radars")}</b>
+          <button @click=${() => this.openSide("radar")}>${t("find radars")}</button></li>
       </ol>
-      <button class="primary" @click=${() => { if (!this._editing) this.startEdit(); this.setTool("add-wall"); }}>Start drawing walls</button>
+      <button class="primary" @click=${() => { if (!this._editing) this.startEdit(); this.setTool("add-wall"); }}>${t("Start drawing walls")}</button>
     </div>`;
   }
 

@@ -21,10 +21,17 @@
 - **Nothing metal in front of it.** That includes metallic paint, foil labels, and the back of a TV.
 - **Plan before you drill.** In the editor, add the radar with **Status: proposed**. Its coverage wedge (the
   *Radar coverage* layer) shows on the plan before any hardware exists.
+- **Check the gaps.** Radar tools → Coverage colours each room's floor by how many radars can see it (red: none,
+  green: one, blue: two or more) and lists the covered share per room. It counts proposed radars too, so you can
+  move a planned radar around and save until the red is where you don't care (closets, behind the bed).
 
 ## Adding a radar to the plan
 
-In the panel, press **Edit**, choose **Add LD2450 radar**, and click the mount point. Then set, in the inspector:
+The quickest way: open **Radar tools** (radar button in the panel's top bar). It lists every device in Home Assistant
+with LD2450 target entities: Casita nodes, and others such as the Everything Presence Lite. Press **Place** next to one
+and click its mount point on the plan. The device, entity prefix and name are filled in.
+
+Or press **Edit**, choose **Add LD2450 radar**, click the mount point, and set the fields yourself. In the inspector:
 
 | Field | Meaning |
 |---|---|
@@ -35,13 +42,31 @@ In the panel, press **Edit**, choose **Add LD2450 radar**, and click the mount p
 | **Field of view / Range** | Defaults 120° and 19.7 ft. Narrow them to cut off the edges you don't trust. |
 | **Mount height** | For reference (ft). |
 | **Mirror** | Flips left/right, for a radar mounted upside down. See below. |
-| **Coverage rooms** | Detections outside these rooms (with a small margin for wall thickness) are dropped. |
+| **Coverage rooms** | Detections outside these rooms (with a small margin for wall thickness) are dropped. **Auto coverage** picks the rooms its wedge reaches through interior walls (exterior walls block it). |
 
 Save. The integration re-reads the plan straight away, and that radar's live dots appear.
 
-## Calibrating
+## Calibrating with the wizard
 
-You need the panel open on a phone or tablet, and someone to walk around.
+You need the panel open on a phone or tablet, and one person in the radar's view.
+
+1. Select the radar in the editor and press **Calibrate…** (in the *Live* box under the inspector).
+2. Stand still somewhere the radar sees you, with nobody else in its view. Click exactly where you are standing on the
+   plan. The wizard pairs that spot with the target the radar reports. It refuses the click if the radar sees no
+   target, or more than one.
+3. Repeat at 3-5 spots spread across the room: near and far, left and right.
+4. Press **Solve**. With *The mount position on the plan is right* ticked (the default), it solves the heading and
+   the mirror from one spot or more. Untick it to solve the mount position too (two spots or more).
+5. Check the **fit error**. Under about 0.5 ft is good; over 1 ft means a spot was clicked in the wrong place, or the
+   person moved. Remove that row (✕) and solve again.
+6. **Apply**, then Save.
+
+The wizard tries both mirror settings and keeps the one that fits, so it also tells you whether the radar is mounted
+upside down.
+
+## Calibrating by hand
+
+Without the wizard, or to fine-tune afterwards:
 
 1. **Turn on the *Raw radar points* layer** (layers button). Raw points are each radar's unfused targets, drawn as the radar
    reports them.

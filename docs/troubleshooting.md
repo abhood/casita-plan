@@ -36,28 +36,33 @@ to control it.
 **No dots at all.**
 1. *Radar Link* on the node is off: wiring (TX↔RX swapped, no 5 V); see [hardware.md](hardware.md).
 2. Entities exist but show `unavailable`: the node is offline; check Wi-Fi.
-3. Entities update but nothing appears on the plan:
-   - the radar's **ESPHome device** in the plan doesn't match the entity ids (`radar-living` →
+3. Entities update but nothing appears on the plan. Open Radar tools and look at the radar's **Health**: source
+   *none* means the engine finds neither frame events nor entities for it.
+   - the radar's **ESPHome device** in the plan doesn't match the node name / entity ids (`radar-living` →
      `sensor.radar_living_target_1_x`); set `entity_prefix` if yours differ
    - its **Status** is `disabled`
    - its **coverage** rooms exclude where you are standing
    - you are inside an ignore zone
    Turn on *Raw radar points*: if raw points show but no track, gating is dropping them.
 
-**Dots are mirrored or rotated.** Calibrate Mirror and Heading: [radar-placement.md](radar-placement.md#calibrating).
+**Dots are mirrored or rotated.** Run the calibration wizard:
+[radar-placement.md](radar-placement.md#calibrating-with-the-wizard).
 
 **Dots are in the right direction but too near or too far.** Check the mount position. On US installs, check the target
 entities' unit of measurement: the engine converts inches, feet, centimetres and metres back to mm, but an entity with
 no unit is taken as mm.
 
 **Ghost people.** See [tracking.md](tracking.md#ghosts). Ceiling fans are the usual cause: draw an ignore zone under
-the blades.
+the blades with `active_when` set to the fan, or let Radar tools → Learn ignore zones find the spots.
 
 **One person shows as two.** The two radars disagree about where the person is. Calibrate each separately, then see
 the tuning table in [tracking.md](tracking.md#tuning).
 
-**The database grows fast.** The target entities are being recorded. Exclude them:
-[esphome.md](esphome.md#4-keep-the-target-entities-out-of-the-recorder).
+**The database grows fast.** Frame events or target entities are being recorded. Exclude them:
+[esphome.md](esphome.md#4-keep-radar-data-out-of-the-recorder).
+
+**Reporting a tracking problem.** Download the integration's diagnostics (Settings → Devices & services → Casita
+Plan → ⋮), and if you can, a short recording (Radar tools → Record) of the problem happening.
 
 ## ESPHome
 

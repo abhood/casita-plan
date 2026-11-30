@@ -1,16 +1,22 @@
 # How tracking works
 
 The tracker is pure Python ([`planlib/tracking.py`](../planlib/tracking.py), shipped in the integration as
-`core/tracking.py`), so it is unit-tested without Home Assistant. The integration's engine feeds it.
+`core/tracking.py`), so it is unit-tested without Home Assistant. The integration's engine
+([`engine.py`](../custom_components/casita_plan/engine.py)) feeds it, with one tracker per floor.
 
 ## The pipeline
 
-Whenever a watched entity changes, at most **10 times a second**, plus a housekeeping tick every 0.5 s:
+Whenever new radar data arrives, at most **10 times a second**, plus a housekeeping tick every 0.5 s:
 
-1. **Read.** For each LD2450 sensor in the plan (status not `disabled`), read targets 1–3:
-   `sensor.<device>_target_<n>_x`, `_y`, `_speed`. Unavailable targets and targets at exactly (0, 0) are skipped.
-   Home Assistant may convert the radar's millimetres into your unit system (inches on US installs), so values are
-   converted back to mm from each entity's `unit_of_measurement`.
+1. **Read.** For each LD2450 sensor in the plan (status not `disabled`):
+   - **Frame events** (preferred). Nodes built with the Casita ESPHome package fire `esphome.casita_plan_frame` with all
+     three targets in one message (`"x1,y1,s1;x2,y2,s2;x3,y3,s3"`, mm and mm/s). Its `device` field is matched to the
+     radar's `device` in the plan. A radar that sent a frame in the last 2.5 s is read from frames only.
+   - **Entities** (fallback, and for other LD2450 devices such as the Everything Presence Lite):
+     `sensor.<device>_target_<n>_x`, `_y`, `_speed`. Home Assistant may convert the radar's millimetres into your unit
+     system (inches on US installs), so values are converted back to mm from each entity's `unit_of_measurement`.
+
+   Targets at exactly (0, 0) mean "no target" and are skipped.
 2. **Transform.** Radar frame → plan feet. x is lateral (+ to the radar's right, flipped if `mirror`) and y is forward:
    `plan = mount + lateral·right(heading) + forward·forward(heading)`.
 3. **Gate.** Drop points:
@@ -18,29 +24,67 @@ Whenever a watched entity changes, at most **10 times a second**, plus a houseke
    - outside `fov`/2 + 5° of the boresight
    - outside every `coverage` room. Each room is widened by `room_margin_ft`, because walls are thick and the radar is
      noisy.
-   - inside any **ignore zone**
-4. **Fuse.** Detections from *different* radars closer than `fuse_dist_ft` merge into one, weighted toward the nearer
-   radar (weight ≈ 1/distance).
-5. **Track.** An alpha-beta filter per person. Detections are matched to predicted tracks, nearest first, within a gate
-   of `gate_ft` + `max_speed_ftps`·dt. Unmatched detections start new tracks. A track is **confirmed** after 2 hits.
-   Unconfirmed tracks die after 0.6 s without a hit.
-6. **Coast.** A confirmed track that stops getting hits slows down (its velocity halves each update). It lives for
-   `coast_s` seconds, or for `hold_s` if a presence sensor in its room is on.
-7. **Assign rooms and zones.** Rooms are sticky: a track keeps its room until it is more than `room_hold_ft` past the
+   - inside an active **ignore zone** (see [Ghosts](#ghosts))
+4. **Fuse.** Detections from *different* radars closer than `fuse_dist_ft` merge into one by inverse-variance weighting.
+   A radar's error grows with distance (`meas_sigma_ft` + `meas_sigma_per_ft` × range), so the nearer radar counts more.
+5. **Associate.** Each track predicts where its person is now. Detections are assigned to tracks by the **Hungarian
+   algorithm**: the assignment with the smallest total distance, within a gate of `gate_ft` + `max_speed_ftps`·dt.
+   Unlike nearest-first matching, two people walking past each other keep their own IDs. Unmatched detections start
+   new tracks. A track is **confirmed** after 2 hits; unconfirmed tracks die after 0.6 s without a hit.
+6. **Filter.** A constant-velocity **Kalman filter** per axis smooths each track. It uses the detection's own error, so
+   far-away radar points move a track less than close ones. `accel_noise` sets how quickly it follows changes of speed.
+   (`filter: alpha_beta` selects the older fixed-gain filter.)
+7. **Coast.** A confirmed track that stops getting hits slows down (its velocity halves each update). It lives for
+   `coast_s` seconds, or longer when something says the person is still there:
+   - a presence sensor in its room is on (up to `hold_s`)
+   - it is inside a zone with its own `hold_s`
+8. **Rooms and zones.** Rooms are sticky: a track keeps its room until it is more than `room_hold_ft` past the
    boundary. This stops someone standing in a doorway from flickering between two rooms.
-8. **Publish.** Tracks and raw points go to the panel and cards over the websocket. Room and zone counts update the
-   entities. Nothing is recorded.
+9. **Events.** Each update produces transitions:
+
+   | type | when | fields |
+   |---|---|---|
+   | `new` | a track is confirmed | `track`, `room`, `name` |
+   | `room` | a confirmed track changes room | `from`, `to`, `via` (the door or opening within `doorway_ft`), `name` |
+   | `zone_enter` / `zone_leave` | a confirmed track enters or leaves a zone | `zone`, `name` |
+   | `lost` | a confirmed track expires | `room`, `zones`, `name` |
+
+   They are fired on the Home Assistant bus as `casita_plan_transition` and drive the
+   [movement event entities](entities-and-automations.md).
+10. **Publish.** Tracks, raw points and radar health go to the panel and cards over the websocket. Room and zone counts
+    update the entities.
 
 ## Still people
 
-The LD2450 reports motion. Someone reading on the couch can drop out within seconds to minutes. Two things keep them on
-the plan:
+The LD2450 reports motion. Someone reading on the couch can drop out within seconds to minutes. Three things keep them
+on the plan:
 
 - **Presence sensors** in the room (PIR, LD2410, other mmWave, occupancy): while one is on, a confirmed track in that
   room is held for up to `hold_s` (45 s by default) after its last detection. The room's `occupied` entity also stays
   on.
+- **Zone holds.** A zone with `hold_s: 600` over the couch keeps a person who sat down there for up to 10 minutes
+  after the radar loses them.
 - **The LD2450's own presence timeout** (`number.<node>_presence_timeout`) affects its *Presence* binary sensor, not the
   X/Y targets. You can also use that binary sensor as the room's presence sensor in the plan.
+
+A zone's `min_dwell_s` does the opposite: the zone only counts someone after they have stayed that long, so walking
+past the couch doesn't turn on the reading lamp.
+
+## Naming people
+
+The radar can't tell who someone is, but a phone can tell which room they are in. List people at the top of the plan
+(or in the panel: Settings → People names):
+
+```yaml
+people:
+  - name: Alex
+    entity: sensor.alex_phone_area     # Bermuda, ESPresense, or any sensor whose state is a room / area
+```
+
+The entity's state is matched to plan rooms by Home Assistant area id or name, or by room id or name. When exactly
+one confirmed track is in that room, the track gets the name. If several are there, a track already carrying the name
+keeps it. The name shows next to the dot, in the occupied sensors' `names` attribute, in transition events, and in
+`sensor.plan_<name>_room`.
 
 ## Ghosts
 
@@ -49,25 +93,58 @@ or glass surfaces. In order of preference, fix them by:
 
 1. moving or re-aiming the radar,
 2. narrowing its `fov` / `range`, or tightening its coverage rooms,
-3. drawing an **ignore zone** over the spot.
+3. drawing an **ignore zone** over the spot. Give it `active_when: fan.living_fan` and it only applies while the fan
+   is on, so people under the fan are still tracked when it is off. `active_state` sets the state to match
+   (default: any on-like state).
+4. letting the integration **learn** the ignore zones. In the panel, open Radar tools → Learn ignore zones and press
+   Start with the rooms empty, with fans and HVAC running as usual. Afterwards it suggests rectangles over the
+   cells that kept triggering, and you review them before they are added.
 
 One-off ghosts never become confirmed tracks, so they don't reach the entities.
 
+## Seeing what the radars see
+
+- **Raw radar points** layer: every target as an ✕ in its radar's colour.
+- **Detection heatmap** layer: where detections have landed over the last few hours (each hit fades with a 6-hour
+  half-life). Hot spots where nobody walks are ghosts.
+- **Health** (Radar tools, or the Live box when a radar is selected): data source (frame events or entities), update
+  rate, seconds since the last data, and the node's UART link sensor.
+- **Diagnostics**: Settings → Devices & services → Casita Plan → ⋮ → Download diagnostics. It includes radar
+  config, health, current tracks, raw points and the last 50 transitions, with names removed.
+
+## Recording and replay
+
+Radar tools → Record saves raw frames (up to 10 minutes) to `/config/casita_plan/recordings/rec-*.jsonl`. Copy the
+file to your computer and replay it through the tracker with different settings:
+
+```bash
+python tools/replay.py rec-20261130-201500.jsonl --plan plan/plan.yaml
+python tools/replay.py rec-20261130-201500.jsonl --plan plan/plan.yaml --set gate_ft=4.5 --set accel_noise=3 -q
+```
+
+It prints each transition and a summary: confirmed tracks, tracks dropped and re-created nearby (gate or coast too
+tight), and seconds each room and zone was occupied. `--csv` writes every track position for plotting.
+
 ## Tuning
 
-Add a `tracking:` block at the top level of the plan. Every key is optional:
+Add a `tracking:` block at the top level of the plan, or use the panel (Settings → Tracking). Every key is optional:
 
 ```yaml
 tracking:
+  filter: kalman          # kalman | alpha_beta
   fuse_dist_ft: 2.0       # detections from different radars closer than this are one person
   gate_ft: 3.5            # max jump to match a detection to a track (plus max_speed_ftps × dt)
-  max_speed_ftps: 10.0    # speed cap for the filter (a brisk walk is about 5 ft/s)
-  alpha: 0.55             # position smoothing: higher follows the radar more closely, lower is smoother
-  beta: 0.15              # velocity smoothing
+  max_speed_ftps: 10.0    # speed cap (a brisk walk is about 5 ft/s)
+  accel_noise: 6.0        # kalman: how quickly a track follows changes of speed (ft/s²)
+  meas_sigma_ft: 0.25     # kalman: radar error close to the radar (ft)...
+  meas_sigma_per_ft: 0.03 # ...growing by this much per foot of range
+  alpha: 0.55             # alpha_beta only: position smoothing
+  beta: 0.15              # alpha_beta only: velocity smoothing
   coast_s: 2.5            # keep a track this long without detections...
   hold_s: 45.0            # ...or this long while a presence sensor in its room is on
   room_margin_ft: 0.6     # tolerance when clipping detections to coverage rooms
   room_hold_ft: 1.5       # how far past a room boundary a track must go before it changes room
+  doorway_ft: 2.5         # how close to an opening a room change must be to report it as `via`
 ```
 
 Changes apply as soon as the plan is saved.
@@ -78,7 +155,8 @@ Symptoms and what to adjust:
 |---|---|
 | One person shows as two dots where radars overlap | Calibrate both radars first; then raise `fuse_dist_ft` a little |
 | Two people close together merge into one | Lower `fuse_dist_ft` / `gate_ft` |
-| Dots jitter | Lower `alpha` |
-| Dots lag behind people | Raise `alpha`; check the node's `update_interval` |
-| People vanish when they sit down | Add a presence sensor for the room; raise `hold_s` |
+| Dots jitter | Lower `accel_noise` (or `alpha` with `alpha_beta`) |
+| Dots lag behind people | Raise `accel_noise`; check the node sends frame events (Health shows "frames", ~10/s) |
+| People vanish when they sit down | Add a presence sensor for the room, or a zone with `hold_s` over the seat |
 | Lights go off when someone pauses in a doorway | Raise `room_hold_ft` |
+| Walking past turns a zone on | Give the zone `min_dwell_s` |
