@@ -31,7 +31,7 @@
       "fields": {
         "items": {
           "name": "Items",
-          "description": "List of {collection, item, floor?}. collection is rooms, walls, openings, lights, objects, sensors, zones, labels or devices."
+          "description": "List of items, each with collection, item and optional floor. collection is rooms, walls, openings, lights, objects, sensors, zones, labels or devices."
         },
         "base_revision": {
           "name": "Base revision",
