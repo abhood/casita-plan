@@ -17,7 +17,10 @@ export interface Sensor {
   entity?: string; device?: string; coverage?: string[]; rooms?: string[]; status?: string; model?: string; hidden?: boolean;
   position?: string; name?: string; managed_by?: string; entity_prefix?: string; finish?: string;
 }
-export interface Zone { id: string; kind: "zone" | "ignore"; name?: string; polygon: Pt[]; managed_by?: string }
+export interface Zone {
+  id: string; kind: "zone" | "ignore"; name?: string; polygon: Pt[]; managed_by?: string;
+  hold_s?: number; min_dwell_s?: number; active_when?: string; active_state?: string;
+}
 export interface Label { id: string; text: string; at: Pt; size?: number; managed_by?: string }
 /** Live widgets: thermostats, vacuums, energy panels, cars, appliance status badges (see devices.ts). */
 export interface Device {
@@ -33,7 +36,10 @@ export interface Device {
   lock?: string; level?: string; range?: string; tracker?: string; charging?: string; footprint?: [number, number];        // car
   managed_by?: string;
 }
-export interface PlanObject { id: string; type: string; at: Pt; rotate?: number; managed_by?: string; [k: string]: unknown }
+export interface PlanObject {
+  id: string; type: string; at: Pt; rotate?: number; w?: number; d?: number; text?: string; polygon?: Pt[];
+  color?: string; managed_by?: string; [k: string]: unknown;
+}
 
 export interface Floor {
   id: string; name?: string; extent: [number, number, number, number];
@@ -44,25 +50,46 @@ export interface PlanDoc {
   version: number; revision: number; units: string; floors: Floor[];
   background?: { image: string; extent: [number, number, number, number] };
   unplaced?: { lights?: string[] };
+  display_units?: "ft" | "m";
+  tracking?: Record<string, number | string>;
+  people?: Person[];
   [k: string]: unknown;
 }
+
+export interface Person { name: string; entity: string }
 
 export type Collection = "rooms" | "walls" | "openings" | "lights" | "objects" | "sensors" | "zones" | "labels" | "devices";
 export const COLLECTIONS: Collection[] = ["rooms", "walls", "openings", "lights", "objects", "sensors", "zones", "labels", "devices"];
 
 export interface Track {
   id: number; x: number; y: number; vx: number; vy: number; room?: string | null; zones: string[];
-  confirmed: boolean; sources: string[]; age: number; stale: number;
+  confirmed: boolean; sources: string[]; age: number; stale: number; name?: string; floor?: string;
 }
 export interface RawPoint { sensor: string; n: number; x: number; y: number; speed: number }
-export interface TrackPayload { ts: number; tracks: Track[]; raw: RawPoint[]; present_rooms?: string[] }
+export interface RadarHealth { source: "frames" | "entities" | "none"; age: number | null; rate: number; targets: number; link: string | null }
+export interface LearnStatus { active: boolean; remaining: number; points: number }
+export interface TrackPayload {
+  ts: number; tracks: Track[]; raw: RawPoint[]; present_rooms?: string[];
+  health?: Record<string, RadarHealth>; learning?: LearnStatus | null; recording?: string | null;
+}
+export interface Heatmap { cell: number; cells: [number, number, number][]; max: number; total: number }
+export interface CoverageMap {
+  step: number; cells: [number, number, number][];
+  rooms: Record<string, { covered: number; overlap: number; radars: string[]; area_ft2: number }>;
+}
+export interface DiscoveredRadar {
+  prefix: string; device: string; name: string; manufacturer?: string | null; model?: string | null; area?: string | null;
+  in_plan?: string | null; frames: boolean; available: boolean;
+}
+export interface PoseFit { at: Pt; heading: number; mirror: boolean; rms_ft: number; max_ft: number; residuals: number[] }
 
 export interface HassEntity { entity_id: string; state: string; attributes: Record<string, any>; last_changed: string }
 export interface Hass {
   states: Record<string, HassEntity>;
   user?: { is_admin: boolean };
   themes?: { darkMode?: boolean };
-  config?: { unit_system?: { temperature?: string } };
+  config?: { unit_system?: { temperature?: string; length?: string } };
+  language?: string;
   callWS<T>(msg: Record<string, unknown>): Promise<T>;
   callService(domain: string, service: string, data?: Record<string, unknown>): Promise<unknown>;
   connection: {
@@ -71,8 +98,8 @@ export interface Hass {
 }
 
 export type LayerKey = "background" | "rooms" | "walls" | "openings" | "lights" | "sensors" | "coverage" | "cameras" |
-  "zones" | "tracks" | "raw" | "labels" | "devices";
+  "zones" | "tracks" | "raw" | "labels" | "devices" | "objects" | "heatmap" | "analysis";
 export const DEFAULT_LAYERS: Record<LayerKey, boolean> = {
   background: true, rooms: true, walls: true, openings: true, lights: true, sensors: true, coverage: false, cameras: true,
-  zones: true, tracks: true, raw: false, labels: false, devices: true,
+  zones: true, tracks: true, raw: false, labels: false, devices: true, objects: true, heatmap: false, analysis: false,
 };

@@ -27,7 +27,12 @@ jobs:
         with:
           python-version: "3.14"
       - run: pip install pytest-homeassistant-custom-component pytest-github-actions-annotate-failures pyyaml
-      - run: pytest -q tests/integration -o asyncio_mode=auto
+      - name: pytest tests/integration
+        run: |
+          set -o pipefail
+          pytest -q tests/integration -o asyncio_mode=auto 2>&1 | tee pytest.out || {
+            python -c "import sys; L=open('pytest.out').read().splitlines()[-80:]; print('::error title=pytest::' + '%0A'.join(l.replace('%','%25') for l in L))"
+            exit 1; }
 
   frontend:
     runs-on: ubuntu-latest
