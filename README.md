@@ -35,6 +35,8 @@ real `occupied` and `people` entities you can use in automations.
 |---|---|
 | ![Editor with a radar selected](docs/images/editor.png) | ![Card](docs/images/card.png) |
 
+![Radar tools: discovered radars, health, coverage, learn ignore zones and recording](docs/images/radar-tools.png)
+
 *(Screenshots show the fictional demo house in [`examples/demo-house`](examples/demo-house), rendered in the dev
 harness.)*
 
