@@ -244,6 +244,8 @@ its detail card; `navigate: /dashboard-path` opens a dashboard instead.
 | `alarm` | `entity` (binary_sensor; on = alarm), `alarm_type`: smoke · co · leak · glass · freeze · gas · siren · generic. Red and flashing in alarm, dashed when unavailable; optional `battery` adds a badge under 20 %; `hide_ok: true` hides it while all is clear |
 | `cover` | `entity` (cover): blinds, shades or curtains drawn `length` ft wide along x (rotate along the window), filled by how far they are closed. `cover_type`: blind · curtain. Its card has open / stop / close, position and tilt |
 
+![Media player, readings, alarms and a curtain](images/library-widgets.png)
+
 ## objects
 
 Furniture and fixtures, drawn on the *Furniture* layer:
