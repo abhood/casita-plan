@@ -2,7 +2,7 @@
   "domain": "casita_plan",
   "name": "Casita Plan",
   "codeowners": [
-    "@OWNER"
+    "@abhood"
   ],
   "config_flow": true,
   "dependencies": [
@@ -11,9 +11,9 @@
     "panel_custom",
     "websocket_api"
   ],
-  "documentation": "https://github.com/OWNER/casita-plan",
+  "documentation": "https://github.com/abhood/casita-plan",
   "iot_class": "local_push",
-  "issue_tracker": "https://github.com/OWNER/casita-plan/issues",
+  "issue_tracker": "https://github.com/abhood/casita-plan/issues",
   "requirements": [],
   "single_config_entry": true,
   "version": "0.1.0"

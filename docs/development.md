@@ -3,7 +3,7 @@
 ## Setup
 
 ```sh
-git clone https://github.com/OWNER/casita-plan && cd casita-plan
+git clone https://github.com/abhood/casita-plan && cd casita-plan
 python -m venv .venv && . .venv/bin/activate     # Windows: .venv\Scripts\activate
 pip install -r requirements-dev.txt
 cd frontend && npm ci && cd ..

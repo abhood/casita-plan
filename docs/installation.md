@@ -7,7 +7,7 @@ Requirements: Home Assistant **2026.11** or newer (the version it is tested on).
 
 ### HACS (recommended)
 
-1. *HACS → ⋮ → Custom repositories*: add `https://github.com/OWNER/casita-plan`, type **Integration**.
+1. *HACS → ⋮ → Custom repositories*: add `https://github.com/abhood/casita-plan`, type **Integration**.
 2. Find **Casita Plan** in HACS and download it.
 3. Restart Home Assistant.
 

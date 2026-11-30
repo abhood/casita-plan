@@ -1,4 +1,4 @@
-# Casita Plan radar node: Seeed XIAO ESP32C6 + HLK-LD2450.  https://github.com/OWNER/casita-plan/blob/main/docs/esphome.md
+# Casita Plan radar node: Seeed XIAO ESP32C6 + HLK-LD2450.  https://github.com/abhood/casita-plan/blob/main/docs/esphome.md
 # Wiring: LD2450 5V -> XIAO 5V (VBUS, needs USB power), GND -> GND, LD2450 TX -> D7 (GPIO17), LD2450 RX -> D6 (GPIO16).
 # Entity ids come out as sensor.<node_name with _>_target_1_x ... which Casita Plan resolves from the sensor's `device`.
 #
