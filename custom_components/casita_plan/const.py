@@ -9,3 +9,6 @@ PANEL_ELEMENT = "casita-plan-panel"
 SIGNAL_TRACKS = f"{DOMAIN}_tracks"
 SIGNAL_OCCUPANCY = f"{DOMAIN}_occupancy"
 SIGNAL_PLAN = f"{DOMAIN}_plan"
+SIGNAL_EVENT = f"{DOMAIN}_event"
+FRAME_EVENT = "esphome.casita_plan_frame"     # fired by the radar nodes (see esphome/packages)
+EVENT_TRANSITION = "casita_plan_transition"   # fired by the integration: room changes, zone enter/leave, new/lost tracks

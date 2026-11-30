@@ -24,6 +24,10 @@ DEVICE_KINDS = {"thermostat", "vacuum", "energy", "car", "appliance"}
 SENSOR_KINDS = {"ld2450", "ld2410", "mmwave", "motion", "occupancy", "presence", "camera", "contact", "other"}
 OPENING_KINDS = {"door", "window", "slider", "garage_door", "opening", "barn_door"}
 ZONE_KINDS = {"zone", "ignore"}
+UNITS = {"ft", "m"}
+OBJECT_TYPES = {"bed", "sofa", "chair", "table", "desk", "cabinet", "counter", "island", "toilet", "tub", "shower", "sink",
+                "fridge", "range", "washer", "dryer", "dishwasher", "tv", "rug", "plant", "car", "stairs",
+                "rect", "circle", "polygon", "text"}
 
 
 class PlanError(ValueError):
@@ -41,9 +45,17 @@ def validate(doc: dict) -> list[str]:
         errs.append(f"version must be {SCHEMA_VERSION}")
     if not isinstance(doc.get("revision"), int):
         errs.append("revision must be an integer")
+    if doc.get("display_units", "ft") not in UNITS:
+        errs.append(f"display_units must be one of {sorted(UNITS)}")
+    for i, person in enumerate(doc.get("people") or []):
+        if not isinstance(person, dict) or not isinstance(person.get("name"), str) or not isinstance(person.get("entity"), str):
+            errs.append(f"people[{i}]: needs name and entity (a room/area sensor, e.g. from Bermuda)")
     floors = doc.get("floors")
     if not isinstance(floors, list) or not floors:
         return errs + ["floors must be a non-empty list"]
+    floor_ids = [f.get("id") for f in floors]
+    if len(set(floor_ids)) != len(floor_ids):
+        errs.append("floor ids must be unique")
     seen_global: dict[str, str] = {}
     for f in floors:
         fid = f.get("id", "?")
@@ -69,8 +81,14 @@ def _validate_item(coll: str, it: dict) -> list[str]:
             e.append("polygon needs >= 3 [x, y] points")
         elif polygon_area(poly) <= 0.01:
             e.append("polygon has no area")
-        if coll == "zones" and it.get("kind", "zone") not in ZONE_KINDS:
-            e.append(f"kind must be one of {sorted(ZONE_KINDS)}")
+        if coll == "zones":
+            if it.get("kind", "zone") not in ZONE_KINDS:
+                e.append(f"kind must be one of {sorted(ZONE_KINDS)}")
+            for k in ("hold_s", "min_dwell_s"):
+                if k in it and (not isinstance(it[k], (int, float)) or it[k] < 0):
+                    e.append(f"{k} must be a number >= 0")
+            if "active_when" in it and not (isinstance(it["active_when"], str) and "." in it["active_when"]):
+                e.append("active_when must be an entity id")
     elif coll == "walls":
         if not (_num_pair(it.get("a")) and _num_pair(it.get("b"))):
             e.append("needs a and b points")
@@ -82,8 +100,10 @@ def _validate_item(coll: str, it: dict) -> list[str]:
         if not (_num_pair(it.get("a")) and _num_pair(it.get("b"))):
             e.append("needs a and b points")
     elif coll in ("lights", "objects", "labels"):
-        if not _num_pair(it.get("at")) and not it.get("path"):
+        if not _num_pair(it.get("at")) and not it.get("path") and not (coll == "objects" and it.get("polygon")):
             e.append("needs at [x, y] (or path for strings of lights)")
+        if coll == "objects" and it.get("type") not in OBJECT_TYPES:
+            e.append(f"type must be one of {sorted(OBJECT_TYPES)}")
     elif coll == "devices":
         if it.get("kind") not in DEVICE_KINDS:
             e.append(f"kind must be one of {sorted(DEVICE_KINDS)}")

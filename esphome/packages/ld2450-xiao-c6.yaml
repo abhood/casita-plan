@@ -7,6 +7,13 @@
 substitutions:
   update_interval: 100ms     # how often X/Y may be published (ESPHome's default for LD2450 is 1 Hz: too slow for live dots)
   external_antenna: ALWAYS_OFF   # ALWAYS_ON selects the U.FL connector instead of the built-in ceramic antenna
+  # Frame events: every update_interval the node sends all three targets in ONE Home Assistant event
+  # (esphome.casita_plan_frame), so X and Y always belong to the same radar frame. Only sent when something changed,
+  # plus a heartbeat each second. Set to "false" to rely on the per-target entities only.
+  frame_events: "true"
+  # Hide the per-target X/Y/speed entities from Home Assistant (they stay available inside the node). Set to "true"
+  # once frame events work: no state-machine traffic, nothing for the recorder to store.
+  targets_internal: "false"
 
 esphome:
   name: ${node_name}
@@ -95,45 +102,69 @@ sensor:
     target_1:
       x:
         name: Target 1 X
+        id: t1x
+        internal: ${targets_internal}
         filters:
           - throttle_with_priority:
               timeout: ${update_interval}
               value: [nan, 0]
       y:
         name: Target 1 Y
+        id: t1y
+        internal: ${targets_internal}
         filters:
           - throttle_with_priority:
               timeout: ${update_interval}
               value: [nan, 0]
-      speed: {name: Target 1 Speed, filters: [throttle: 500ms]}
+      speed:
+        name: Target 1 Speed
+        id: t1s
+        internal: ${targets_internal}
+        filters: [throttle: 500ms]
     target_2:
       x:
         name: Target 2 X
+        id: t2x
+        internal: ${targets_internal}
         filters:
           - throttle_with_priority:
               timeout: ${update_interval}
               value: [nan, 0]
       y:
         name: Target 2 Y
+        id: t2y
+        internal: ${targets_internal}
         filters:
           - throttle_with_priority:
               timeout: ${update_interval}
               value: [nan, 0]
-      speed: {name: Target 2 Speed, filters: [throttle: 500ms]}
+      speed:
+        name: Target 2 Speed
+        id: t2s
+        internal: ${targets_internal}
+        filters: [throttle: 500ms]
     target_3:
       x:
         name: Target 3 X
+        id: t3x
+        internal: ${targets_internal}
         filters:
           - throttle_with_priority:
               timeout: ${update_interval}
               value: [nan, 0]
       y:
         name: Target 3 Y
+        id: t3y
+        internal: ${targets_internal}
         filters:
           - throttle_with_priority:
               timeout: ${update_interval}
               value: [nan, 0]
-      speed: {name: Target 3 Speed, filters: [throttle: 500ms]}
+      speed:
+        name: Target 3 Speed
+        id: t3s
+        internal: ${targets_internal}
+        filters: [throttle: 500ms]
   - platform: wifi_signal
     name: WiFi Signal
     update_interval: 60s
@@ -160,3 +191,36 @@ text_sensor:
     ld2450_id: radar
     version:
       name: Radar Firmware
+
+globals:
+  - id: casita_frame
+    type: std::string
+
+# One event per radar frame: "x1,y1,s1;x2,y2,s2;x3,y3,s3" (mm, mm, mm/s; 0,0,0 = no target).
+interval:
+  - interval: ${update_interval}
+    then:
+      - if:
+          condition:
+            lambda: |-
+              if (!${frame_events}) return false;
+              auto v = [](float f) -> int { return std::isnan(f) ? 0 : (int) lroundf(f); };
+              char buf[112];
+              snprintf(buf, sizeof(buf), "%d,%d,%d;%d,%d,%d;%d,%d,%d",
+                       v(id(t1x).state), v(id(t1y).state), v(id(t1s).state),
+                       v(id(t2x).state), v(id(t2y).state), v(id(t2s).state),
+                       v(id(t3x).state), v(id(t3y).state), v(id(t3s).state));
+              static std::string last;
+              static uint32_t last_ms = 0;
+              const uint32_t now = millis();
+              if (last == buf && now - last_ms < 1000) return false;
+              last = buf;
+              last_ms = now;
+              id(casita_frame) = buf;
+              return true;
+          then:
+            - homeassistant.event:
+                event: esphome.casita_plan_frame
+                data:
+                  device: ${node_name}
+                  f: !lambda 'return id(casita_frame);'

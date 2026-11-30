@@ -42,8 +42,13 @@ class OccupiedSensor(BinarySensorEntity):
     @property
     def extra_state_attributes(self):
         eng = self.hass.data[DOMAIN]["engine"]
-        return {"people": eng.occupancy.get(self._t["key"], 0), "radar_covered": self._t["radar"],
-                "presence_sensor_on": self._t["key"] in eng.present_rooms}
+        attrs = {"people": eng.occupancy.get(self._t["key"], 0), "radar_covered": self._t["radar"],
+                 "presence_sensor_on": self._t["key"] in eng.present_rooms, "floor": self._t.get("floor")}
+        names = sorted({t.name for t in eng.tracks if t.name and t.confirmed
+                        and (t.room == self._t["key"] or self._t["key"] in t.zones)})
+        if names:
+            attrs["names"] = names
+        return attrs
 
     async def async_added_to_hass(self) -> None:
         self.async_on_remove(async_dispatcher_connect(self.hass, SIGNAL_OCCUPANCY, self._update))

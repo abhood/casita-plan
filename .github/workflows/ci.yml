@@ -19,6 +19,16 @@ jobs:
           git diff --exit-code -- examples/demo-house/plan.yaml frontend/harness/plan.json
       - run: pytest -q
 
+  integration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - run: pip install pytest-homeassistant-custom-component pyyaml
+      - run: pytest -q tests/integration -o asyncio_mode=auto
+
   frontend:
     runs-on: ubuntu-latest
     defaults:

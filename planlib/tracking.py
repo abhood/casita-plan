@@ -1,7 +1,9 @@
-"""Multi-radar people tracking: transform -> gate -> fuse -> track.  Pure Python (no HA), shared with the integration.
+"""Multi-radar people tracking: transform -> gate -> fuse -> associate -> filter.  Pure Python (no HA), shared with the
+integration.
 
 Inputs per update: for each radar, a list of raw targets in sensor coordinates (x = lateral mm, + right; y = forward mm).
-Output: smoothed tracks in plan feet with velocity, room and zone membership.
+Output: smoothed tracks in plan feet with velocity, room and zone membership, plus transition events
+(room changes with the doorway used, zone enter / leave, track lost).
 """
 from __future__ import annotations
 
@@ -10,9 +12,11 @@ import math
 from dataclasses import dataclass, field
 from typing import Iterable
 
-from .geometry import point_in_polygon, sensor_to_plan
+from .geometry import point_in_polygon, segment_distance, sensor_to_plan
 
 FT_PER_M = 3.28084
+MM_PER_FT = 304.8
+BIG = 1e9
 
 
 @dataclass
@@ -33,7 +37,8 @@ class Detection:
     y: float
     sources: list[str]
     weight: float = 1.0
-    speed: float = 0.0          # cm/s from the radar (signed: + away)
+    speed: float = 0.0          # radar-reported speed (signed: + away), mm/s
+    sigma: float = 0.3          # expected position error, ft
 
 
 @dataclass
@@ -49,40 +54,128 @@ class Track:
     sources: list[str] = field(default_factory=list)
     room: str | None = None
     zones: list[str] = field(default_factory=list)
+    zone_since: dict[str, float] = field(default_factory=dict)
+    name: str | None = None                  # person label (set by the integration, e.g. from BLE room presence)
+    announced: bool = False                  # enter events sent (a track only reports once it is confirmed)
+    # Kalman covariance per axis, row-major [[p_pos, p_pv], [p_vp, p_vel]]
+    px: list[float] = field(default_factory=lambda: [1.0, 0.0, 0.0, 4.0])
+    py: list[float] = field(default_factory=lambda: [1.0, 0.0, 0.0, 4.0])
 
     @property
     def confirmed(self) -> bool:
         return self.hits >= 2
 
     def as_dict(self, now: float) -> dict:
-        return {"id": self.id, "x": round(self.x, 3), "y": round(self.y, 3), "vx": round(self.vx, 3), "vy": round(self.vy, 3),
-                "room": self.room, "zones": self.zones, "confirmed": self.confirmed, "sources": self.sources,
-                "age": round(now - self.created, 1), "stale": round(now - self.last_seen, 2)}
+        d = {"id": self.id, "x": round(self.x, 3), "y": round(self.y, 3), "vx": round(self.vx, 3), "vy": round(self.vy, 3),
+             "room": self.room, "zones": self.zones, "confirmed": self.confirmed, "sources": self.sources,
+             "age": round(now - self.created, 1), "stale": round(now - self.last_seen, 2)}
+        if self.name:
+            d["name"] = self.name
+        return d
 
 
 @dataclass
 class TrackerSettings:
     fuse_dist_ft: float = 2.0          # detections from different radars closer than this are one person
-    gate_ft: float = 3.5               # max jump to associate a detection with a track (scaled up by dt)
+    gate_ft: float = 3.5               # max jump to associate a detection with a track (plus max_speed_ftps * dt)
     max_speed_ftps: float = 10.0       # walking fast ~ 5 ft/s
-    alpha: float = 0.55                # position smoothing
-    beta: float = 0.15                 # velocity smoothing
+    filter: str = "kalman"             # kalman | alpha_beta
+    alpha: float = 0.55                # alpha_beta: position smoothing
+    beta: float = 0.15                 # alpha_beta: velocity smoothing
+    accel_noise: float = 6.0           # kalman: how hard people change speed, ft/s^2 (higher = follows more closely)
+    meas_sigma_ft: float = 0.25        # kalman: radar position error close in, ft ...
+    meas_sigma_per_ft: float = 0.03    # ... growing by this much per ft of range
     coast_s: float = 2.5               # keep a track this long without detections
     hold_s: float = 45.0               # ... or this long while presence sensors in its room are on
     room_margin_ft: float = 0.6        # tolerance when clipping to coverage rooms (walls are thick, radar is noisy)
-    room_hold_ft: float = 1.5          # a track keeps its room until it is this far past the boundary (stops
-                                       # someone standing in an open doorway flipping between two rooms)
+    room_hold_ft: float = 1.5          # a track keeps its room until it is this far past the boundary
+    doorway_ft: float = 2.5            # how near an opening a room change must happen to be credited to it
 
 
+# ---------------------------------------------------------------------------------------------------- assignment
+def hungarian(cost: list[list[float]]) -> list[tuple[int, int]]:
+    """Minimum-cost assignment for a rectangular cost matrix. Returns (row, col) pairs; pairs costing >= BIG are dropped.
+    O(n^3), e-maxx formulation (rows <= cols; the matrix is transposed otherwise)."""
+    if not cost or not cost[0]:
+        return []
+    transpose = len(cost) > len(cost[0])
+    a = [list(r) for r in zip(*cost)] if transpose else cost
+    n, m = len(a), len(a[0])
+    u, v, p, way = [0.0] * (n + 1), [0.0] * (m + 1), [0] * (m + 1), [0] * (m + 1)
+    for i in range(1, n + 1):
+        p[0] = i
+        j0 = 0
+        minv = [math.inf] * (m + 1)
+        used = [False] * (m + 1)
+        while True:
+            used[j0] = True
+            i0, delta, j1 = p[j0], math.inf, 0
+            for j in range(1, m + 1):
+                if not used[j]:
+                    cur = a[i0 - 1][j - 1] - u[i0] - v[j]
+                    if cur < minv[j]:
+                        minv[j], way[j] = cur, j0
+                    if minv[j] < delta:
+                        delta, j1 = minv[j], j
+            for j in range(m + 1):
+                if used[j]:
+                    u[p[j]] += delta
+                    v[j] -= delta
+                else:
+                    minv[j] -= delta
+            j0 = j1
+            if p[j0] == 0:
+                break
+        while True:
+            j1 = way[j0]
+            p[j0] = p[j1]
+            j0 = j1
+            if j0 == 0:
+                break
+    out = []
+    for j in range(1, m + 1):
+        if p[j]:
+            r, c = p[j] - 1, j - 1
+            if transpose:
+                r, c = c, r
+            if cost[r][c] < BIG:
+                out.append((r, c))
+    return out
+
+
+# ---------------------------------------------------------------------------------------------------- kalman (per axis)
+def _kf_predict(pos: float, vel: float, P: list[float], dt: float, q: float) -> tuple[float, float, list[float]]:
+    """Constant-velocity prediction with white-acceleration process noise q (ft/s^2)."""
+    p00, p01, p10, p11 = P
+    q2 = q * q
+    return pos + vel * dt, vel, [p00 + dt * (p10 + p01) + dt * dt * p11 + q2 * dt ** 4 / 4,
+                                 p01 + dt * p11 + q2 * dt ** 3 / 2,
+                                 p10 + dt * p11 + q2 * dt ** 3 / 2,
+                                 p11 + q2 * dt * dt]
+
+
+def _kf_update(pos: float, vel: float, P: list[float], z: float, r: float) -> tuple[float, float, list[float]]:
+    """Position measurement z with standard deviation r."""
+    p00, p01, p10, p11 = P
+    s = p00 + r * r
+    k0, k1 = p00 / s, p10 / s
+    y = z - pos
+    return pos + k0 * y, vel + k1 * y, [(1 - k0) * p00, (1 - k0) * p01, p10 - k1 * p00, p11 - k1 * p01]
+
+
+# ---------------------------------------------------------------------------------------------------- tracker
 class Tracker:
     def __init__(self, rooms: list[dict], zones: list[dict], radars: list[RadarConfig],
-                 settings: TrackerSettings | None = None):
+                 settings: TrackerSettings | None = None, openings: list[dict] | None = None):
         self.rooms = {r["id"]: r for r in rooms}
         self.zones = [z for z in zones if z.get("kind", "zone") == "zone"]
         self.ignore = [z for z in zones if z.get("kind") == "ignore"]
+        self.openings = [o for o in (openings or []) if o.get("a") and o.get("b") and o.get("kind") != "window"]
         self.radars = {r.id: r for r in radars}
         self.s = settings or TrackerSettings()
         self.tracks: list[Track] = []
+        self.inactive_zones: set[str] = set()      # conditional ignore zones whose `active_when` entity is off
+        self.events: list[dict] = []               # transitions from the last update()
         self._ids = itertools.count(1)
         self._t = 0.0
 
@@ -109,119 +202,195 @@ class Tracker:
     def zones_at(self, x: float, y: float) -> list[str]:
         return [z["id"] for z in self.zones if point_in_polygon((x, y), z["polygon"])]
 
+    def ignored(self, x: float, y: float) -> bool:
+        return any(z["id"] not in self.inactive_zones and point_in_polygon((x, y), z["polygon"]) for z in self.ignore)
+
+    def doorway(self, x: float, y: float, a: str, b: str) -> str | None:
+        """The opening nearest (x, y) that joins rooms a and b, if one is within doorway_ft."""
+        best, best_d = None, self.s.doorway_ft
+        for o in self.openings:
+            d = segment_distance((x, y), o["a"], o["b"])
+            if d > best_d:
+                continue
+            mx, my = (o["a"][0] + o["b"][0]) / 2, (o["a"][1] + o["b"][1]) / 2
+            if self._near_room(mx, my, a, 1.0) and self._near_room(mx, my, b, 1.0):
+                best, best_d = o["id"], d
+        return best
+
     # ------------------------------------------------------------------ pipeline
-    def to_plan(self, radar_id: str, targets: list[dict]) -> list[Detection]:
-        """targets: [{x, y, speed?}] in mm.  Returns gated plan-frame detections."""
+    def project(self, radar_id: str, targets: list[dict], gate_coverage: bool = True,
+                apply_ignore: bool = True) -> list[Detection]:
+        """targets: [{x, y, speed?}] in mm.  Returns plan-frame detections that pass the gates."""
         rc = self.radars[radar_id]
         out = []
         for t in targets:
             x_mm, y_mm = float(t["x"]), float(t["y"])
             dist = math.hypot(x_mm, y_mm)
-            if dist < rc.min_range_mm or dist / 304.8 > rc.range + 1:
+            if dist < rc.min_range_mm or dist / MM_PER_FT > rc.range + 1:
                 continue
             ang = math.degrees(math.atan2(x_mm, y_mm))
             if abs(ang) > rc.fov / 2 + 5:
                 continue
             px, py = sensor_to_plan(rc.at, rc.heading, x_mm, y_mm, rc.mirror)
-            if rc.coverage and not any(self._near_room(px, py, rid) for rid in rc.coverage):
+            if gate_coverage and rc.coverage and not any(self._near_room(px, py, rid) for rid in rc.coverage):
                 continue
-            if any(point_in_polygon((px, py), z["polygon"]) for z in self.ignore):
+            if apply_ignore and self.ignored(px, py):
                 continue
-            # nearer = more accurate; weight ~ 1/d
-            out.append(Detection(px, py, [radar_id], weight=1.0 / max(dist / 1000.0, 0.5), speed=float(t.get("speed", 0) or 0)))
+            out.append(Detection(px, py, [radar_id], weight=1.0 / max(dist / 1000.0, 0.5),
+                                 speed=float(t.get("speed", 0) or 0),
+                                 sigma=self.s.meas_sigma_ft + self.s.meas_sigma_per_ft * dist / MM_PER_FT))
         return out
 
+    to_plan = project      # older name
+
     def fuse(self, dets: list[Detection]) -> list[Detection]:
-        """Greedy merge of detections from *different* radars within fuse_dist."""
+        """Greedy merge of detections from *different* radars within fuse_dist (inverse-variance weighted)."""
         fused: list[Detection] = []
-        for d in sorted(dets, key=lambda d: -d.weight):
+        for d in sorted(dets, key=lambda d: d.sigma):
             for f in fused:
                 if d.sources[0] not in f.sources and math.hypot(d.x - f.x, d.y - f.y) <= self.s.fuse_dist_ft:
-                    w = f.weight + d.weight
-                    f.x = (f.x * f.weight + d.x * d.weight) / w
-                    f.y = (f.y * f.weight + d.y * d.weight) / w
-                    f.weight = w
+                    wf, wd = 1 / f.sigma ** 2, 1 / d.sigma ** 2
+                    f.x = (f.x * wf + d.x * wd) / (wf + wd)
+                    f.y = (f.y * wf + d.y * wd) / (wf + wd)
+                    f.sigma = (wf + wd) ** -0.5
+                    f.weight += d.weight
                     f.sources = f.sources + d.sources
                     break
             else:
-                fused.append(Detection(d.x, d.y, list(d.sources), d.weight, d.speed))
+                fused.append(Detection(d.x, d.y, list(d.sources), d.weight, d.speed, d.sigma))
         return fused
 
     def update(self, now: float, raw: dict[str, list[dict]], present_rooms: set[str] | None = None) -> list[Track]:
         """raw: {radar_id: [targets...]}.  present_rooms: rooms whose presence/PIR sensors are on (keeps still people)."""
         dt = max(1e-3, now - self._t) if self._t else 0.1
         self._t = now
+        self.events = []
         dets = []
         for rid, targets in raw.items():
             if rid in self.radars:
-                dets += self.to_plan(rid, targets)
+                dets += self.project(rid, targets)
         dets = self.fuse(dets)
+        s = self.s
+        tdt = min(dt, 1.0)
 
         # predict
         for tr in self.tracks:
-            tdt = min(dt, 1.0)
-            tr.x += tr.vx * tdt
-            tr.y += tr.vy * tdt
+            if s.filter == "kalman":
+                tr.x, tr.vx, tr.px = _kf_predict(tr.x, tr.vx, tr.px, tdt, s.accel_noise)
+                tr.y, tr.vy, tr.py = _kf_predict(tr.y, tr.vy, tr.py, tdt, s.accel_noise)
+            else:
+                tr.x += tr.vx * tdt
+                tr.y += tr.vy * tdt
 
-        # associate (greedy nearest, confirmed tracks first)
-        pairs = sorted(((math.hypot(d.x - t.x, d.y - t.y), i, j) for i, t in enumerate(self.tracks) for j, d in enumerate(dets)),
-                       key=lambda p: (p[0], not self.tracks[p[1]].confirmed))
-        gate = self.s.gate_ft + self.s.max_speed_ftps * min(dt, 1.0)
-        used_t, used_d = set(), set()
-        for dist, i, j in pairs:
-            if dist > gate or i in used_t or j in used_d:
-                continue
-            used_t.add(i)
-            used_d.add(j)
+        # associate: optimal assignment within the gate, confirmed tracks slightly preferred
+        gate = s.gate_ft + s.max_speed_ftps * tdt
+        cost = []
+        for t in self.tracks:
+            row = []
+            for d in dets:
+                dist = math.hypot(d.x - t.x, d.y - t.y)
+                row.append(dist - (0.05 if t.confirmed else 0.0) if dist <= gate else BIG)
+            cost.append(row)
+        pairs = hungarian(cost) if self.tracks and dets else []
+        used_t = {i for i, _ in pairs}
+        used_d = {j for _, j in pairs}
+        for i, j in pairs:
             t, d = self.tracks[i], dets[j]
-            rx, ry = d.x - t.x, d.y - t.y
-            t.x += self.s.alpha * rx
-            t.y += self.s.alpha * ry
-            t.vx += self.s.beta * rx / dt
-            t.vy += self.s.beta * ry / dt
+            if s.filter == "kalman":
+                t.x, t.vx, t.px = _kf_update(t.x, t.vx, t.px, d.x, d.sigma)
+                t.y, t.vy, t.py = _kf_update(t.y, t.vy, t.py, d.y, d.sigma)
+            else:
+                rx, ry = d.x - t.x, d.y - t.y
+                t.x += s.alpha * rx
+                t.y += s.alpha * ry
+                t.vx += s.beta * rx / dt
+                t.vy += s.beta * ry / dt
             sp = math.hypot(t.vx, t.vy)
-            if sp > self.s.max_speed_ftps:
-                t.vx, t.vy = t.vx / sp * self.s.max_speed_ftps, t.vy / sp * self.s.max_speed_ftps
+            if sp > s.max_speed_ftps:
+                t.vx, t.vy = t.vx / sp * s.max_speed_ftps, t.vy / sp * s.max_speed_ftps
             t.hits += 1
             t.last_seen = now
             t.sources = d.sources
 
         for j, d in enumerate(dets):
             if j not in used_d:
-                self.tracks.append(Track(next(self._ids), d.x, d.y, last_seen=now, created=now, sources=d.sources))
+                self.tracks.append(Track(next(self._ids), d.x, d.y, last_seen=now, created=now, sources=d.sources,
+                                         px=[d.sigma ** 2, 0.0, 0.0, 4.0], py=[d.sigma ** 2, 0.0, 0.0, 4.0]))
 
         # coast / expire
         present_rooms = present_rooms or set()
+        zone_hold = {z["id"]: float(z.get("hold_s") or 0) for z in self.zones}
         keep = []
         for i, t in enumerate(self.tracks):
             if i not in used_t and t.last_seen != now:
                 t.vx *= 0.5           # a person who vanished from radar has most likely stopped
                 t.vy *= 0.5
             age = now - t.last_seen
-            limit = self.s.hold_s if (t.confirmed and t.room in present_rooms) else self.s.coast_s
+            limit = s.coast_s
+            if t.confirmed and t.room in present_rooms:
+                limit = max(limit, s.hold_s)
+            if t.confirmed:
+                limit = max([limit] + [zone_hold.get(z, 0.0) for z in t.zones])
             if not t.confirmed and age > 0.6:
                 continue
             if age <= limit:
                 keep.append(t)
+            elif t.confirmed:
+                self.events.append({"type": "lost", "track": t.id, "room": t.room, "zones": list(t.zones), "name": t.name})
         self.tracks = keep
 
         for t in self.tracks:
             new = self.room_at(t.x, t.y)
+            old = t.room
             # keep the current room while the track is still within room_hold_ft of it
-            if not (t.room and new != t.room and self._near_room(t.x, t.y, t.room, self.s.room_hold_ft)):
+            if not (t.room and new != t.room and self._near_room(t.x, t.y, t.room, s.room_hold_ft)):
                 t.room = new or t.room
-            t.zones = self.zones_at(t.x, t.y)
+            if t.confirmed and old and t.room != old:
+                self.events.append({"type": "room", "track": t.id, "from": old, "to": t.room,
+                                    "via": self.doorway(t.x, t.y, old, t.room), "name": t.name})
+            zs = self.zones_at(t.x, t.y)
+            if t.confirmed and not t.announced:
+                t.announced = True
+                self.events.append({"type": "new", "track": t.id, "room": t.room, "name": t.name})
+                for z in t.zones:
+                    if z in zs:
+                        self.events.append({"type": "zone_enter", "track": t.id, "zone": z, "name": t.name})
+            for z in zs:
+                if z not in t.zones:
+                    t.zone_since[z] = now
+                    if t.confirmed:
+                        self.events.append({"type": "zone_enter", "track": t.id, "zone": z, "name": t.name})
+            for z in t.zones:
+                if z not in zs:
+                    t.zone_since.pop(z, None)
+                    if t.confirmed:
+                        self.events.append({"type": "zone_leave", "track": t.id, "zone": z, "name": t.name})
+            t.zones = zs
         return self.tracks
 
-    def occupancy(self) -> dict[str, int]:
-        """{room_or_zone_id: confirmed people count}."""
+    def occupancy(self, now: float | None = None) -> dict[str, int]:
+        """{room_or_zone_id: confirmed people count}. Zones with `min_dwell_s` count a person only after that long."""
+        now = self._t if now is None else now
+        dwell = {z["id"]: float(z.get("min_dwell_s") or 0) for z in self.zones}
         counts: dict[str, int] = {}
         for t in self.tracks:
             if not t.confirmed:
                 continue
-            for k in ([t.room] if t.room else []) + t.zones:
+            keys = [t.room] if t.room else []
+            keys += [z for z in t.zones if now - t.zone_since.get(z, now) >= dwell.get(z, 0.0)]
+            for k in keys:
                 counts[k] = counts.get(k, 0) + 1
         return counts
+
+    def dwell(self, now: float | None = None) -> dict[str, float]:
+        """{zone_id: seconds the longest-present person has been in it}."""
+        now = self._t if now is None else now
+        out: dict[str, float] = {}
+        for t in self.tracks:
+            if t.confirmed:
+                for z, since in t.zone_since.items():
+                    out[z] = max(out.get(z, 0.0), now - since)
+        return out
 
 
 def radars_from_plan(floor: dict) -> list[RadarConfig]:
@@ -233,3 +402,8 @@ def radars_from_plan(floor: dict) -> list[RadarConfig]:
                                fov=float(s.get("fov", 120)), range=float(s.get("range", 19.7)), mirror=bool(s.get("mirror")),
                                coverage=list(s.get("coverage") or [])))
     return out
+
+
+def tracker_from_floor(floor: dict, settings: TrackerSettings | None = None) -> Tracker:
+    return Tracker(floor.get("rooms", []) or [], floor.get("zones", []) or [], radars_from_plan(floor), settings,
+                   floor.get("openings", []) or [])

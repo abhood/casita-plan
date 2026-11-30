@@ -1,0 +1,51 @@
+get_plan:
+  fields:
+    floor:
+      example: main
+      selector:
+        text:
+    include_schema:
+      default: true
+      selector:
+        boolean:
+
+upsert:
+  fields:
+    items:
+      required: true
+      example: '[{"collection": "lights", "item": {"id": "porch", "at": [28, 32.6], "entity": "light.porch", "model": "lantern"}}]'
+      selector:
+        object:
+    base_revision:
+      selector:
+        number:
+          min: 0
+          max: 1000000
+          mode: box
+    managed_by:
+      example: llm
+      selector:
+        text:
+
+remove:
+  fields:
+    ids:
+      required: true
+      example: '["porch"]'
+      selector:
+        object:
+    base_revision:
+      selector:
+        number:
+          min: 0
+          max: 1000000
+          mode: box
+
+validate:
+  fields:
+    plan:
+      selector:
+        object:
+    items:
+      selector:
+        object:

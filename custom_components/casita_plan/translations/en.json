@@ -9,5 +9,67 @@
     "abort": {
       "single_instance_allowed": "Casita Plan is already set up."
     }
+  },
+  "services": {
+    "get_plan": {
+      "name": "Get plan",
+      "description": "Return the floor plan (and a summary of its format) as response data.",
+      "fields": {
+        "floor": {
+          "name": "Floor",
+          "description": "Only this floor id."
+        },
+        "include_schema": {
+          "name": "Include schema",
+          "description": "Add a short description of the plan format."
+        }
+      }
+    },
+    "upsert": {
+      "name": "Add or update plan items",
+      "description": "Add items to the plan, or merge fields into existing items with the same id. The whole change is validated and saved as one revision.",
+      "fields": {
+        "items": {
+          "name": "Items",
+          "description": "List of {collection, item, floor?}. collection is rooms, walls, openings, lights, objects, sensors, zones, labels or devices."
+        },
+        "base_revision": {
+          "name": "Base revision",
+          "description": "Refuse the change if the plan is no longer at this revision."
+        },
+        "managed_by": {
+          "name": "Managed by",
+          "description": "Tag stored on each item to record who added it."
+        }
+      }
+    },
+    "remove": {
+      "name": "Remove plan items",
+      "description": "Remove items from the plan by id.",
+      "fields": {
+        "ids": {
+          "name": "Ids",
+          "description": "Item ids to remove."
+        },
+        "base_revision": {
+          "name": "Base revision",
+          "description": "Refuse the change if the plan is no longer at this revision."
+        }
+      }
+    },
+    "validate": {
+      "name": "Validate plan",
+      "description": "Check a whole plan, or a set of upserts against the current plan, without saving.",
+      "fields": {
+        "plan": {
+          "name": "Plan",
+          "description": "A complete plan document to check."
+        },
+        "items": {
+          "name": "Items",
+          "description": "Upserts to check against the current plan."
+        }
+      }
+    }
   }
 }

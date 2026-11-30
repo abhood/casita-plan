@@ -13,7 +13,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 CORE = ROOT / "custom_components" / "casita_plan" / "core"
-CORE_FILES = ("geometry.py", "model.py", "tracking.py")
+CORE_FILES = ("geometry.py", "model.py", "tracking.py", "calibration.py", "learn.py", "coverage.py")
 
 
 def sync() -> None:

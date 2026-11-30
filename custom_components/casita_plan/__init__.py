@@ -17,13 +17,13 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.http import KEY_HASS
 
-from . import websocket
+from . import services, websocket
 from .const import ASSET_URL, DOMAIN, PANEL_ELEMENT, PANEL_URL, SIGNAL_PLAN, STATIC_URL
 from .engine import PlanEngine
 from .store import PlanStore
 
 _LOGGER = logging.getLogger(__name__)
-PLATFORMS = [Platform.BINARY_SENSOR, Platform.SENSOR]
+PLATFORMS = [Platform.BINARY_SENSOR, Platform.SENSOR, Platform.EVENT]
 WWW = Path(__file__).parent / "www"
 
 
@@ -59,6 +59,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         await hass.http.async_register_static_paths([StaticPathConfig(STATIC_URL, str(WWW), False)])
         hass.http.register_view(AssetView())
         websocket.async_register(hass)
+        services.async_register(hass)
         hass.data[f"{DOMAIN}_http"] = True
 
     ver = await hass.async_add_executor_job(_bundle_version)
@@ -92,8 +93,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 
 def _entity_keys(doc: dict) -> tuple:
-    from .entities_spec import occupancy_targets
-    return tuple(sorted((k["key"], k["name"]) for k in occupancy_targets(doc)))
+    from .entities_spec import entity_keys
+    return entity_keys(doc)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
