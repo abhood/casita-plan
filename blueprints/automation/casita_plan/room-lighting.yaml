@@ -1,0 +1,716 @@
+blueprint:
+  name: Room Lighting
+  description: >-
+    One automation per room. Presence turns the room's lights on at the day,
+    evening (sun down) or Night Mode level, and a timer with a dim warning turns
+    them off. The lights stay on while presence is seen or a usage entity (TV,
+    fan, oven and so on) is active and someone is home. In Night Mode only the
+    night lights come on, if the room has any, and the extra lights never do.
+    Fixed-colour bulbs can be held back until Adaptive Lighting is near their
+    colour. With a radar, the lights go off as soon as the radar sees the person
+    walk out into another room. Every level, delay and threshold can come from a
+    helper, so the Lighting Settings dashboard can tune it. No light stays on
+    without a timer: a restart, a Zigbee dropout, a manual turn-on or a hold
+    ending all start it.
+  author: Casita Plan
+  source_url: https://github.com/OWNER/casita-plan/blob/main/blueprints/automation/casita_plan/room-lighting.yaml
+  domain: automation
+  homeassistant:
+    min_version: 2026.5.0
+  input:
+    devices:
+      name: Presence and timer
+      icon: mdi:motion-sensor
+      input:
+        motion_sensor:
+          name: Presence sensor
+          description: Radar presence, occupancy or motion.
+          selector:
+            entity:
+              domain: binary_sensor
+        room_timer:
+          name: Room timer
+          selector:
+            entity:
+              domain: timer
+        off_delay_entity:
+          name: Off delay helper (minutes)
+          description: Optional. Sets the timer's length; leave empty to use the timer's own duration.
+          default:
+          selector:
+            entity:
+              domain: input_number
+        hold_entities:
+          name: Hold switches
+          description: While any of these is on, presence leaves the lights alone and the timer is cancelled.
+          default: []
+          selector:
+            entity:
+              domain: input_boolean
+              multiple: true
+        night_mode:
+          name: Night Mode
+          description: Usually Night Mode (input_boolean.night_mode).
+          selector:
+            entity:
+              domain:
+              - input_boolean
+              - switch
+    lights:
+      name: Lights
+      icon: mdi:lightbulb-group
+      input:
+        main_lights:
+          name: Main lights
+          description: Use the day, evening and Night Mode levels below.
+          selector:
+            entity:
+              domain: light
+              multiple: true
+        full_lights:
+          name: Second light group
+          description: Their own day, evening and Night Mode levels.
+          default: []
+          selector:
+            entity:
+              domain: light
+              multiple: true
+        night_lights:
+          name: Night lights
+          description: >-
+            When set, Night Mode turns on only these, at the Night Mode level.
+            Leave empty to turn on the main and second groups at their Night Mode levels.
+          default: []
+          selector:
+            entity:
+              domain: light
+              multiple: true
+        extra_lights:
+          name: Extra lights (never in Night Mode)
+          description: Come on with the room outside Night Mode only, such as a vanity.
+          default: []
+          selector:
+            entity:
+              domain: light
+              multiple: true
+        off_only_lights:
+          name: Off-only lights
+          description: Turned off with the room but never turned on by it, such as a lamp another automation runs.
+          default: []
+          selector:
+            entity:
+              domain: light
+              multiple: true
+        no_fade_lights:
+          name: No-fade lights
+          description: Sent in their own call, never in a group with the others (some Tuya dimmers drop out otherwise).
+          default: []
+          selector:
+            entity:
+              domain: light
+              multiple: true
+        gated_lights:
+          name: Colour-gated lights
+          description: Fixed-colour bulbs that only come on while their In Color Range sensor (same order, below) is on.
+          default: []
+          selector:
+            entity:
+              domain: light
+              multiple: true
+              reorder: true
+        gate_sensors:
+          name: In Color Range sensors
+          description: One per colour-gated light, in the same order.
+          default: []
+          selector:
+            entity:
+              domain: binary_sensor
+              multiple: true
+              reorder: true
+        adaptive_switch:
+          name: Adaptive Lighting switch
+          description: If Adaptive Lighting sets the main lights, the dim warning hands them back to it.
+          default:
+          selector:
+            entity:
+              domain: switch
+    brightness:
+      name: Brightness
+      icon: mdi:brightness-6
+      description: 0 leaves the level to the bulb or Adaptive Lighting. A helper, when set, wins over the number next to it.
+      input:
+        day_pct:
+          name: Main, day
+          default: 95
+          selector: &pct
+            number:
+              min: 0
+              max: 100
+              step: 1
+              unit_of_measurement: '%'
+              mode: slider
+        max_entity:
+          name: House maximum helper
+          description: No level sent here goes above this (House Max Brightness).
+          default:
+          selector:
+            entity:
+              domain: input_number
+        day_entity:
+          name: Main, day helper
+          default:
+          selector: &num_helper
+            entity:
+              domain: input_number
+        night_pct:
+          name: Main, evening (sun down)
+          default: 95
+          selector: *pct
+        night_entity:
+          name: Main, evening helper
+          default:
+          selector: *num_helper
+        sleep_pct:
+          name: Night Mode level
+          description: Night lights, or the main lights when there are none.
+          default: 10
+          selector: *pct
+        sleep_entity:
+          name: Night Mode level helper
+          default:
+          selector: *num_helper
+        full_day_pct:
+          name: Second group, day
+          default: 95
+          selector: *pct
+        full_day_entity:
+          name: Second group, day helper
+          default:
+          selector: *num_helper
+        full_night_pct:
+          name: Second group, evening
+          default: 95
+          selector: *pct
+        full_night_entity:
+          name: Second group, evening helper
+          default:
+          selector: *num_helper
+        full_sleep_pct:
+          name: Second group, Night Mode
+          default: 10
+          selector: *pct
+        extra_pct:
+          name: Extra lights level
+          description: 0 leaves it to Adaptive Lighting. With an Adaptive Lighting switch set, this is a percent of its brightness, so the light dims with the day.
+          default: 0
+          selector: *pct
+        extra_entity:
+          name: Extra lights level helper
+          default:
+          selector: *num_helper
+    usage:
+      name: Room in use
+      icon: mdi:television
+      collapsed: true
+      input:
+        usage_entities:
+          name: Usage entities
+          description: While any is on, playing, paused or buffering, and someone is home, the lights do not time out.
+          default: []
+          selector:
+            entity:
+              multiple: true
+        home_zone:
+          name: Home zone
+          default: zone.home
+          selector:
+            entity:
+              domain: zone
+    daylight:
+      name: Daylight check
+      icon: mdi:weather-sunny
+      collapsed: true
+      input:
+        illuminance_sensor:
+          name: Illuminance sensor
+          description: Leave empty to always turn the lights on.
+          default:
+          selector:
+            entity:
+              domain: sensor
+              device_class: illuminance
+        bright_lux:
+          name: Bright enough (lx)
+          default: 30
+          selector:
+            number:
+              min: 1
+              max: 1000
+              unit_of_measurement: lx
+              mode: box
+        bright_lux_entity:
+          name: Bright enough helper
+          default:
+          selector: *num_helper
+    warning:
+      name: Dim warning
+      icon: mdi:timer-sand
+      collapsed: true
+      input:
+        warning_seconds:
+          name: Warning time
+          description: 0 turns off straight away.
+          default: 30
+          selector:
+            number:
+              min: 0
+              max: 300
+              unit_of_measurement: s
+              mode: slider
+        warning_dim_pct:
+          name: Warning level
+          description: Percent of each light's current brightness.
+          default: 30
+          selector:
+            number:
+              min: 5
+              max: 90
+              unit_of_measurement: '%'
+              mode: slider
+    radar:
+      name: Fast off by radar
+      icon: mdi:radar
+      collapsed: true
+      description: >-
+        Lights off the moment the presence sensor clears, if the radar saw the
+        person walk into another room. If the track just vanishes, the timer
+        and its dim warning decide.
+      input:
+        radar_link:
+          name: Radar link sensor
+          description: Leave empty to turn fast off off.
+          default:
+          selector:
+            entity:
+              domain: binary_sensor
+        room_people:
+          name: Room people sensor (Casita Plan)
+          default:
+          selector:
+            entity:
+              domain: sensor
+        neighbour_people:
+          name: Other rooms' people sensors
+          description: A count going up in one of these at the same moment means the person walked out.
+          default: []
+          selector:
+            entity:
+              domain: sensor
+              multiple: true
+        radar_blockers:
+          name: Fast-off blockers
+          description: While any is on, fast off waits for the timer (such as a "Bathing" switch).
+          default: []
+          selector:
+            entity:
+              domain: input_boolean
+              multiple: true
+        radar_enable:
+          name: Fast-off switch
+          description: Usually Radar Lights Off. Leave empty to always allow.
+          default:
+          selector:
+            entity:
+              domain: input_boolean
+        radar_delay_entity:
+          name: Radar off delay helper (seconds)
+          default:
+          selector:
+            entity:
+              domain: input_number
+
+mode: queued
+max: 10
+max_exceeded: silent
+
+trigger_variables:
+  radar_delay_helper: !input radar_delay_entity
+
+triggers:
+- trigger: state
+  entity_id: !input motion_sensor
+  to: 'on'
+  id: motion
+- trigger: state
+  entity_id: !input motion_sensor
+  to: 'off'
+  id: motion_clear
+- trigger: state
+  entity_id: !input motion_sensor
+  from: 'on'
+  to: 'off'
+  for:
+    seconds: "{{ states(radar_delay_helper) | int(1) if radar_delay_helper else 1 }}"
+  id: radar_off
+- trigger: timer.finished
+  target:
+    entity_id: !input room_timer
+  id: timer
+- trigger: state
+  entity_id: !input hold_entities
+  to: 'on'
+  id: hold
+- trigger: state
+  entity_id: !input hold_entities
+  to: 'off'
+  id: hold_off
+- trigger: state
+  entity_id: !input main_lights
+  to: 'on'
+  id: light_on
+- trigger: state
+  entity_id: !input full_lights
+  to: 'on'
+  id: light_on
+- trigger: state
+  entity_id: !input extra_lights
+  to: 'on'
+  id: light_on
+- trigger: state
+  entity_id: !input night_lights
+  to: 'on'
+  id: light_on
+- trigger: homeassistant
+  event: start
+  id: light_on
+
+variables:
+  motion_entity: !input motion_sensor
+  timer_entity: !input room_timer
+  off_delay_helper: !input off_delay_entity
+  hold_list: !input hold_entities
+  night_mode_entity: !input night_mode
+  main_list: !input main_lights
+  full_list: !input full_lights
+  night_list: !input night_lights
+  extra_list: !input extra_lights
+  off_only_list: !input off_only_lights
+  no_fade: !input no_fade_lights
+  gated: !input gated_lights
+  gates: !input gate_sensors
+  adaptive_entity: !input adaptive_switch
+  usage_list: !input usage_entities
+  home_entity: !input home_zone
+  lux_entity: !input illuminance_sensor
+  lux_number: !input bright_lux
+  lux_helper: !input bright_lux_entity
+  warn_time: !input warning_seconds
+  warn_level: !input warning_dim_pct
+  radar_link_entity: !input radar_link
+  room_people_entity: !input room_people
+  neighbours: !input neighbour_people
+  radar_blocker_list: !input radar_blockers
+  radar_enable_entity: !input radar_enable
+  # Levels: a helper wins over the number next to it.
+  d_pct: !input day_pct
+  d_ent: !input day_entity
+  n_pct: !input night_pct
+  n_ent: !input night_entity
+  s_pct: !input sleep_pct
+  s_ent: !input sleep_entity
+  fd_pct: !input full_day_pct
+  fd_ent: !input full_day_entity
+  fn_pct: !input full_night_pct
+  fn_ent: !input full_night_entity
+  fs_pct: !input full_sleep_pct
+  x_pct: !input extra_pct
+  x_ent: !input extra_entity
+  max_ent: !input max_entity
+  cap: "{{ (states(max_ent) | int(100)) if max_ent else 100 }}"
+  night_mode_on: "{{ is_state(night_mode_entity, 'on') }}"
+  sun_down: "{{ is_state('sun.sun', 'below_horizon') }}"
+  day_level: "{{ (states(d_ent) | int(d_pct)) if d_ent else d_pct | int }}"
+  night_level: "{{ (states(n_ent) | int(n_pct)) if n_ent else n_pct | int }}"
+  sleep_level: "{{ (states(s_ent) | int(s_pct)) if s_ent else s_pct | int }}"
+  full_day_level: "{{ (states(fd_ent) | int(fd_pct)) if fd_ent else fd_pct | int }}"
+  full_night_level: "{{ (states(fn_ent) | int(fn_pct)) if fn_ent else fn_pct | int }}"
+  extra_level: "{{ (states(x_ent) | int(x_pct)) if x_ent else x_pct | int }}"
+  lux_limit: "{{ (states(lux_helper) | float(lux_number)) if lux_helper else lux_number | float }}"
+  main_target: "{{ [(sleep_level if night_mode_on else (night_level if sun_down else day_level)) | int, cap | int] | min }}"
+  full_target: "{{ [(fs_pct if night_mode_on else (full_night_level if sun_down else full_day_level)) | int, cap | int] | min }}"
+  extra_target: >-
+    {% if extra_level | int == 0 %}0
+    {% elif adaptive_entity %}{{ [[(state_attr(adaptive_entity, 'brightness_pct') | float(60) * extra_level | int / 100) | round(0) | int, 10] | max, cap | int] | min }}
+    {% else %}{{ [extra_level | int, cap | int] | min }}{% endif %}
+  all_lights: "{{ (main_list + full_list + night_list + extra_list + off_only_list + gated) | unique | list }}"
+  on_lights: "{{ (main_list + full_list + night_list + extra_list + gated) | unique | list }}"
+  # Colour-gated lights whose In Color Range sensor is not on.
+  blocked: >-
+    {% set ns = namespace(b=[]) %}
+    {% for i in range(gated | count) %}
+    {% if i >= gates | count or not is_state(gates[i], 'on') %}{% set ns.b = ns.b + [gated[i]] %}{% endif %}
+    {% endfor %}{{ ns.b }}
+  # Lights that only switch (no brightness).
+  onoff: >-
+    {{ all_lights | select('has_value')
+       | select('is_state_attr', 'supported_color_modes', ['onoff']) | list }}
+  in_use: >-
+    {{ is_state(motion_entity, 'on')
+       or (states(home_entity) | int(0) > 0
+           and expand(usage_list) | selectattr('state', 'in', ['on', 'playing', 'paused', 'buffering']) | list | count > 0) }}
+  timer_data: >-
+    {% if off_delay_helper %}{% set s = (states(off_delay_helper) | float(5) * 60) | int %}
+    {{ {'duration': '%02d:%02d:%02d' | format(s // 3600, (s % 3600) // 60, s % 60)} }}{% else %}{}{% endif %}
+
+actions:
+- choose:
+  - alias: Presence
+    conditions:
+    - condition: trigger
+      id: motion
+    - condition: template
+      value_template: "{{ expand(hold_list) | selectattr('state', 'eq', 'on') | list | count == 0 }}"
+    sequence:
+    - alias: Skip when daylight is enough
+      note: Needs the lights off for 2 minutes, because the sensor reports about every 30 seconds and can still include their light.
+      if:
+      - condition: template
+        value_template: >-
+          {% set st = expand(on_lights) | list %}
+          {{ lux_entity not in [none, '']
+             and is_state('sun.sun', 'above_horizon')
+             and st | count > 0
+             and st | selectattr('state', 'eq', 'off') | list | count == st | count
+             and (now() - (st | map(attribute='last_changed') | max)).total_seconds() > 120
+             and states(lux_entity) | float(0) >= lux_limit | float(0) }}
+      then:
+      - stop: Room is bright enough
+    - action: timer.start
+      target:
+        entity_id: !input room_timer
+      data: "{{ timer_data }}"
+    - variables:
+        use_night_lights: "{{ night_mode_on and night_list | count > 0 }}"
+        main_on: "{{ (night_list if use_night_lights else main_list) | select('is_state', 'off') | reject('in', blocked) | list }}"
+        full_on: "{{ [] if use_night_lights else full_list | select('is_state', 'off') | reject('in', blocked) | list }}"
+        extra_on: "{{ [] if night_mode_on else extra_list | select('is_state', 'off') | reject('in', blocked) | list }}"
+        gated_on: "{{ [] if use_night_lights else gated | reject('in', main_list + full_list + extra_list) | select('is_state', 'off') | reject('in', blocked) | list }}"
+        main_dim: "{{ main_on | reject('in', no_fade + onoff) | list }}"
+        full_dim: "{{ full_on | reject('in', no_fade + onoff) | list }}"
+        extra_dim: "{{ extra_on | reject('in', no_fade + onoff) | list }}"
+        main_plain: "{{ main_on | select('in', no_fade) | reject('in', onoff) | list }}"
+        full_plain: "{{ (full_on + extra_on) | select('in', no_fade) | reject('in', onoff) | list }}"
+        switch_on: "{{ (main_on + full_on + extra_on + gated_on) | select('in', onoff) | unique | list }}"
+        main_data: "{{ {'brightness_pct': main_target | int} if main_target | int > 0 else {} }}"
+        full_data: "{{ {'brightness_pct': full_target | int} if full_target | int > 0 else {} }}"
+        extra_data: "{{ {'brightness_pct': extra_target | int} if extra_target | int > 0 else {} }}"
+    - alias: Fade the lights that are off on together, one call per group
+      parallel:
+      - if: "{{ main_dim | count > 0 }}"
+        then:
+        - action: light.turn_on
+          target:
+            entity_id: "{{ main_dim }}"
+          data: "{{ main_data }}"
+      - if: "{{ full_dim | count > 0 }}"
+        then:
+        - action: light.turn_on
+          target:
+            entity_id: "{{ full_dim }}"
+          data: "{{ full_data }}"
+      - if: "{{ extra_dim | count > 0 }}"
+        then:
+        - action: light.turn_on
+          target:
+            entity_id: "{{ extra_dim }}"
+          data: "{{ extra_data }}"
+      - if: "{{ main_plain | count > 0 }}"
+        then:
+        - action: light.turn_on
+          target:
+            entity_id: "{{ main_plain }}"
+          data: "{{ main_data }}"
+      - if: "{{ full_plain | count > 0 }}"
+        then:
+        - action: light.turn_on
+          target:
+            entity_id: "{{ full_plain }}"
+          data: "{{ full_data }}"
+      - if: "{{ switch_on | count > 0 }}"
+        then:
+        - action: light.turn_on
+          target:
+            entity_id: "{{ switch_on }}"
+
+  - alias: Radar saw the person walk out
+    conditions:
+    - condition: trigger
+      id: radar_off
+    - condition: template
+      value_template: >-
+        {% set window = (states(radar_delay_helper) | int(1) if radar_delay_helper else 1) + 4 %}
+        {% set ns = namespace(seen=false) %}
+        {% for s in neighbours if states(s) | int(0) > 0 and (now() - states[s].last_changed).total_seconds() < window %}
+        {% set ns.seen = true %}{% endfor %}
+        {{ radar_link_entity not in [none, '']
+           and is_state(radar_link_entity, 'on')
+           and (radar_enable_entity in [none, ''] or is_state(radar_enable_entity, 'on'))
+           and (room_people_entity in [none, ''] or has_value(room_people_entity))
+           and is_state(motion_entity, 'off')
+           and expand(hold_list + radar_blocker_list) | selectattr('state', 'eq', 'on') | list | count == 0
+           and ns.seen }}
+    sequence:
+    - variables:
+        lit: "{{ all_lights | select('is_state', 'on') | list }}"
+    - condition: template
+      value_template: "{{ lit | count > 0 }}"
+    - action: timer.cancel
+      target:
+        entity_id: !input room_timer
+    - if: "{{ lit | reject('in', no_fade) | list | count > 0 }}"
+      then:
+      - action: light.turn_off
+        target:
+          entity_id: "{{ lit | reject('in', no_fade) | list }}"
+    - if: "{{ lit | select('in', no_fade) | list | count > 0 }}"
+      then:
+      - action: light.turn_off
+        target:
+          entity_id: "{{ lit | select('in', no_fade) | list }}"
+
+  - alias: Timer ended, room still in use
+    conditions:
+    - condition: trigger
+      id: timer
+    - condition: template
+      value_template: "{{ in_use }}"
+    sequence:
+    - action: timer.start
+      target:
+        entity_id: !input room_timer
+      data: "{{ timer_data }}"
+
+  - alias: Timer ended, room empty
+    conditions:
+    - condition: trigger
+      id: timer
+    sequence:
+    - variables:
+        saved_levels: >-
+          {% set ns = namespace(items=[]) %}
+          {% for s in expand(all_lights) if s.state == 'on' and s.attributes.get('brightness') %}
+          {% set ns.items = ns.items + [{'entity': s.entity_id, 'level': s.attributes.brightness | int}] %}
+          {% endfor %}{{ ns.items }}
+    - if: "{{ warn_time | int(0) > 0 and saved_levels | count > 0 }}"
+      then:
+      - alias: Dim warning
+        repeat:
+          for_each: "{{ saved_levels }}"
+          sequence:
+          - action: light.turn_on
+            target:
+              entity_id: "{{ repeat.item.entity }}"
+            data:
+              brightness: "{{ max(1, (repeat.item.level * (warn_level | float(30)) / 100) | int) }}"
+      - wait_for_trigger:
+        - trigger: state
+          entity_id: !input motion_sensor
+          to: 'on'
+        - trigger: state
+          entity_id: !input hold_entities
+          to: 'on'
+        timeout:
+          seconds: "{{ warn_time | int(0) }}"
+        continue_on_timeout: true
+      - if:
+        - condition: template
+          value_template: >-
+            {{ wait.trigger is not none or is_state(motion_entity, 'on')
+               or (states(home_entity) | int(0) > 0
+                   and expand(usage_list) | selectattr('state', 'in', ['on', 'playing', 'paused', 'buffering']) | list | count > 0) }}
+        then:
+        - alias: Back to the levels from before the warning
+          repeat:
+            for_each: "{{ saved_levels }}"
+            sequence:
+            - action: light.turn_on
+              target:
+                entity_id: "{{ repeat.item.entity }}"
+              data:
+                brightness: "{{ repeat.item.level }}"
+        - alias: Hand the main lights back to Adaptive Lighting (not in Night Mode)
+          if:
+          - condition: template
+            value_template: "{{ adaptive_entity not in [none, ''] and not is_state(night_mode_entity, 'on') }}"
+          then:
+          - variables:
+              handback: "{{ main_list + (extra_list if extra_level | int == 0 else []) }}"
+          - action: adaptive_lighting.set_manual_control
+            data:
+              entity_id: "{{ adaptive_entity }}"
+              lights: "{{ handback }}"
+              manual_control: false
+          - action: adaptive_lighting.apply
+            data:
+              entity_id: "{{ adaptive_entity }}"
+              lights: "{{ handback | select('is_state', 'on') | list }}"
+              adapt_brightness: true
+              adapt_color: true
+        - if: "{{ expand(hold_list) | selectattr('state', 'eq', 'on') | list | count == 0 }}"
+          then:
+          - action: timer.start
+            target:
+              entity_id: !input room_timer
+            data: "{{ timer_data }}"
+        - stop: Room is in use again
+    - if: "{{ all_lights | reject('in', no_fade) | list | count > 0 }}"
+      then:
+      - action: light.turn_off
+        target:
+          entity_id: "{{ all_lights | reject('in', no_fade) | list }}"
+    - if: "{{ no_fade | count > 0 }}"
+      then:
+      - action: light.turn_off
+        target:
+          entity_id: "{{ no_fade }}"
+
+  - alias: Hold turned on
+    conditions:
+    - condition: trigger
+      id: hold
+    sequence:
+    - action: timer.cancel
+      target:
+        entity_id: !input room_timer
+
+  - alias: Presence cleared or hold ended, count down from now
+    conditions:
+    - condition: trigger
+      id:
+      - motion_clear
+      - hold_off
+    - condition: template
+      value_template: >-
+        {{ expand(hold_list) | selectattr('state', 'eq', 'on') | list | count == 0
+           and expand(all_lights) | selectattr('state', 'eq', 'on') | list | count > 0 }}
+    sequence:
+    - action: timer.start
+      target:
+        entity_id: !input room_timer
+      data: "{{ timer_data }}"
+
+  - alias: Lights on with no timer running
+    note: Covers a manual turn-on, a restart, and lights coming back from a Zigbee dropout.
+    conditions:
+    - condition: trigger
+      id: light_on
+    - condition: template
+      value_template: >-
+        {{ expand(hold_list) | selectattr('state', 'eq', 'on') | list | count == 0
+           and not is_state(timer_entity, 'active')
+           and expand(all_lights) | selectattr('state', 'eq', 'on') | list | count > 0 }}
+    sequence:
+    - action: timer.start
+      target:
+        entity_id: !input room_timer
+      data: "{{ timer_data }}"

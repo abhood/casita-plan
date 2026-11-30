@@ -1,0 +1,216 @@
+"""Casita Plan model: load / validate / save `*.plan.yaml`.
+
+The model is plain data (dicts and lists) so the GUI, the HA integration and Python scripts all share one format.
+See docs/plan-format.md for the schema; `validate()` enforces it.
+"""
+from __future__ import annotations
+
+import copy
+import re
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from .geometry import polygon_area
+
+SCHEMA_VERSION = 1
+ID_RE = re.compile(r"^[a-z0-9][a-z0-9_\-]*$")
+
+# collections that live on a floor, each a list of objects with a unique `id`
+COLLECTIONS = ("rooms", "walls", "openings", "lights", "objects", "sensors", "zones", "labels", "devices")
+DEVICE_KINDS = {"thermostat", "vacuum", "energy", "car", "appliance"}
+
+SENSOR_KINDS = {"ld2450", "ld2410", "mmwave", "motion", "occupancy", "presence", "camera", "contact", "other"}
+OPENING_KINDS = {"door", "window", "slider", "garage_door", "opening", "barn_door"}
+ZONE_KINDS = {"zone", "ignore"}
+
+
+class PlanError(ValueError):
+    pass
+
+
+def _num_pair(v: Any) -> bool:
+    return isinstance(v, (list, tuple)) and len(v) == 2 and all(isinstance(c, (int, float)) for c in v)
+
+
+def validate(doc: dict) -> list[str]:
+    """Return a list of problems (empty = valid)."""
+    errs: list[str] = []
+    if doc.get("version") != SCHEMA_VERSION:
+        errs.append(f"version must be {SCHEMA_VERSION}")
+    if not isinstance(doc.get("revision"), int):
+        errs.append("revision must be an integer")
+    floors = doc.get("floors")
+    if not isinstance(floors, list) or not floors:
+        return errs + ["floors must be a non-empty list"]
+    seen_global: dict[str, str] = {}
+    for f in floors:
+        fid = f.get("id", "?")
+        for coll in COLLECTIONS:
+            for item in f.get(coll, []) or []:
+                iid = item.get("id")
+                where = f"{fid}/{coll}/{iid}"
+                if not isinstance(iid, str) or not ID_RE.match(iid):
+                    errs.append(f"{where}: bad id")
+                    continue
+                if iid in seen_global:
+                    errs.append(f"{where}: duplicate id (also {seen_global[iid]})")
+                seen_global[iid] = where
+                errs += [f"{where}: {m}" for m in _validate_item(coll, item)]
+    return errs
+
+
+def _validate_item(coll: str, it: dict) -> list[str]:
+    e: list[str] = []
+    if coll in ("rooms", "zones"):
+        poly = it.get("polygon")
+        if not (isinstance(poly, list) and len(poly) >= 3 and all(_num_pair(p) for p in poly)):
+            e.append("polygon needs >= 3 [x, y] points")
+        elif polygon_area(poly) <= 0.01:
+            e.append("polygon has no area")
+        if coll == "zones" and it.get("kind", "zone") not in ZONE_KINDS:
+            e.append(f"kind must be one of {sorted(ZONE_KINDS)}")
+    elif coll == "walls":
+        if not (_num_pair(it.get("a")) and _num_pair(it.get("b"))):
+            e.append("needs a and b points")
+        if not isinstance(it.get("thickness"), (int, float)) or it["thickness"] <= 0:
+            e.append("thickness must be > 0")
+    elif coll == "openings":
+        if it.get("kind") not in OPENING_KINDS:
+            e.append(f"kind must be one of {sorted(OPENING_KINDS)}")
+        if not (_num_pair(it.get("a")) and _num_pair(it.get("b"))):
+            e.append("needs a and b points")
+    elif coll in ("lights", "objects", "labels"):
+        if not _num_pair(it.get("at")) and not it.get("path"):
+            e.append("needs at [x, y] (or path for strings of lights)")
+    elif coll == "devices":
+        if it.get("kind") not in DEVICE_KINDS:
+            e.append(f"kind must be one of {sorted(DEVICE_KINDS)}")
+        if not _num_pair(it.get("at")):
+            e.append("needs at [x, y]")
+        if "circuits" in it and not (isinstance(it["circuits"], list) and all(isinstance(c, str) for c in it["circuits"])):
+            e.append("circuits must be a list of entity ids")
+    elif coll == "sensors":
+        if it.get("kind") not in SENSOR_KINDS:
+            e.append(f"kind must be one of {sorted(SENSOR_KINDS)}")
+        if not _num_pair(it.get("at")):
+            e.append("needs at [x, y]")
+        if it.get("kind") in ("ld2450", "ld2410", "mmwave", "camera"):
+            for k in ("heading", "fov", "range"):
+                if not isinstance(it.get(k), (int, float)):
+                    e.append(f"{k} required for {it.get('kind')}")
+    return e
+
+
+class Plan:
+    """Thin wrapper around the model dict with load/save and lookup helpers (the DSL lives in dsl.py)."""
+
+    def __init__(self, doc: dict, path: Path | None = None):
+        self.doc = doc
+        self.path = path
+
+    # ------------------------------------------------------------------ io
+    @classmethod
+    def load(cls, path: str | Path) -> "Plan":
+        p = Path(path)
+        doc = yaml.safe_load(p.read_text(encoding="utf-8"))
+        plan = cls(doc, p)
+        errs = validate(doc)
+        if errs:
+            raise PlanError("invalid plan:\n  " + "\n  ".join(errs))
+        return plan
+
+    @classmethod
+    def new(cls, floor_id: str = "main", name: str = "Main floor", extent=(-3, -12.2, 49, 46.8)) -> "Plan":
+        return cls({"version": SCHEMA_VERSION, "revision": 0, "units": "ft",
+                    "frame": {"x": "east", "y": "south", "heading": "deg clockwise from plan-up (north)"},
+                    "floors": [{"id": floor_id, "name": name, "extent": list(extent),
+                                **{c: [] for c in COLLECTIONS}}]})
+
+    def dumps(self) -> str:
+        self.doc = _clean(self.doc)
+        return yaml.dump(self.doc, Dumper=_Dumper, sort_keys=False, allow_unicode=True, width=140)
+
+    def save(self, path: str | Path | None = None, bump: bool = True) -> Path:
+        errs = validate(self.doc)
+        if errs:
+            raise PlanError("refusing to save an invalid plan:\n  " + "\n  ".join(errs))
+        if bump:
+            self.doc["revision"] = int(self.doc.get("revision", 0)) + 1
+        p = Path(path) if path else self.path
+        if p is None:
+            raise PlanError("no path")
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(self.dumps(), encoding="utf-8")
+        self.path = p
+        return p
+
+    # ------------------------------------------------------------------ lookup
+    def floor(self, floor_id: str | None = None) -> dict:
+        fl = self.doc["floors"]
+        if floor_id is None:
+            return fl[0]
+        for f in fl:
+            if f["id"] == floor_id:
+                return f
+        raise KeyError(floor_id)
+
+    def find(self, item_id: str) -> tuple[dict, str, dict]:
+        """(floor, collection, item) for an id anywhere in the plan."""
+        for f in self.doc["floors"]:
+            for coll in COLLECTIONS:
+                for it in f.get(coll, []) or []:
+                    if it.get("id") == item_id:
+                        return f, coll, it
+        raise KeyError(item_id)
+
+    def items(self, coll: str, floor_id: str | None = None):
+        floors = [self.floor(floor_id)] if floor_id else self.doc["floors"]
+        for f in floors:
+            yield from (f.get(coll) or [])
+
+    def copy(self) -> "Plan":
+        return Plan(copy.deepcopy(self.doc), self.path)
+
+
+def _clean(v: Any) -> Any:
+    """Plain python types only (numpy scalars -> float/int, tuples -> lists); drop None-valued keys."""
+    if isinstance(v, dict):
+        return {k: _clean(x) for k, x in v.items() if x is not None}
+    if isinstance(v, (list, tuple)):
+        return [_clean(x) for x in v]
+    if isinstance(v, bool) or v is None or isinstance(v, str):
+        return v
+    if isinstance(v, int):
+        return int(v)
+    if hasattr(v, "item"):                       # numpy scalar
+        return _clean(v.item())
+    if isinstance(v, float):
+        return round(float(v), 4)
+    return v
+
+
+class _Dumper(yaml.SafeDumper):
+    """Compact YAML: short numeric lists ([x, y] points, extents) stay on one line."""
+
+
+def _repr_list(dumper, data):
+    nums = all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in data)
+    pairs = all(isinstance(v, (list, tuple)) and len(v) == 2 and all(isinstance(c, (int, float)) for c in v) for v in data)
+    flow = bool(data) and ((len(data) <= 4 and nums) or pairs)
+    return dumper.represent_sequence("tag:yaml.org,2002:seq", data, flow_style=flow)
+
+
+def _repr_float(dumper, v):
+    s = f"{v:.4f}".rstrip("0").rstrip(".")
+    if s in ("-0", ""):
+        s = "0"
+    if "." not in s:
+        s += ".0"
+    return dumper.represent_scalar("tag:yaml.org,2002:float", s)
+
+
+_Dumper.add_representer(list, _repr_list)
+_Dumper.add_representer(tuple, _repr_list)
+_Dumper.add_representer(float, _repr_float)

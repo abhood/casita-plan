@@ -1,0 +1,981 @@
+{
+ "version": 1,
+ "revision": 1,
+ "units": "ft",
+ "frame": {
+  "x": "east",
+  "y": "south",
+  "heading": "deg clockwise from plan-up (north)"
+ },
+ "floors": [
+  {
+   "id": "main",
+   "name": "Demo house",
+   "extent": [
+    -3,
+    -3,
+    47,
+    36
+   ],
+   "rooms": [
+    {
+     "id": "master_bedroom",
+     "name": "Master Bedroom",
+     "area": "master_bedroom",
+     "polygon": [
+      [
+       0.5,
+       0.5
+      ],
+      [
+       13.8,
+       0.5
+      ],
+      [
+       13.8,
+       13.8
+      ],
+      [
+       0.5,
+       13.8
+      ]
+     ],
+     "label_at": [
+      7,
+      10
+     ],
+     "managed_by": "script:demo"
+    },
+    {
+     "id": "bathroom",
+     "name": "Bathroom",
+     "area": "bathroom",
+     "polygon": [
+      [
+       0.5,
+       14.2
+      ],
+      [
+       13.8,
+       14.2
+      ],
+      [
+       13.8,
+       21.8
+      ],
+      [
+       0.5,
+       21.8
+      ]
+     ],
+     "label_at": [
+      7,
+      18
+     ],
+     "managed_by": "script:demo"
+    },
+    {
+     "id": "bedroom",
+     "name": "Bedroom",
+     "area": "bedroom",
+     "polygon": [
+      [
+       0.5,
+       22.2
+      ],
+      [
+       13.8,
+       22.2
+      ],
+      [
+       13.8,
+       31.5
+      ],
+      [
+       0.5,
+       31.5
+      ]
+     ],
+     "label_at": [
+      7,
+      27
+     ],
+     "managed_by": "script:demo"
+    },
+    {
+     "id": "hall",
+     "name": "Hall",
+     "area": "hallway",
+     "polygon": [
+      [
+       14.2,
+       0.5
+      ],
+      [
+       17.8,
+       0.5
+      ],
+      [
+       17.8,
+       22.0
+      ],
+      [
+       14.2,
+       22.0
+      ]
+     ],
+     "label_at": [
+      16,
+      18
+     ],
+     "managed_by": "script:demo"
+    },
+    {
+     "id": "dining",
+     "name": "Dining",
+     "area": "dining_room",
+     "polygon": [
+      [
+       18.2,
+       0.5
+      ],
+      [
+       30.0,
+       0.5
+      ],
+      [
+       30.0,
+       14.0
+      ],
+      [
+       18.2,
+       14.0
+      ]
+     ],
+     "label_at": [
+      24,
+      12
+     ],
+     "managed_by": "script:demo"
+    },
+    {
+     "id": "kitchen",
+     "name": "Kitchen",
+     "area": "kitchen",
+     "polygon": [
+      [
+       30.0,
+       0.5
+      ],
+      [
+       43.5,
+       0.5
+      ],
+      [
+       43.5,
+       14.0
+      ],
+      [
+       30.0,
+       14.0
+      ]
+     ],
+     "label_at": [
+      37,
+      12
+     ],
+     "managed_by": "script:demo"
+    },
+    {
+     "id": "living",
+     "name": "Living Room",
+     "area": "living_room",
+     "polygon": [
+      [
+       14.2,
+       22.0
+      ],
+      [
+       18.2,
+       22.0
+      ],
+      [
+       18.2,
+       14.0
+      ],
+      [
+       43.5,
+       14.0
+      ],
+      [
+       43.5,
+       31.5
+      ],
+      [
+       14.2,
+       31.5
+      ]
+     ],
+     "label_at": [
+      30,
+      29
+     ],
+     "managed_by": "script:demo"
+    }
+   ],
+   "walls": [
+    {
+     "id": "ext_n",
+     "a": [
+      0.0,
+      0.25
+     ],
+     "b": [
+      44.0,
+      0.25
+     ],
+     "thickness": 0.5,
+     "exterior": true,
+     "managed_by": "script:demo"
+    },
+    {
+     "id": "ext_e",
+     "a": [
+      43.75,
+      0.0
+     ],
+     "b": [
+      43.75,
+      32.0
+     ],
+     "thickness": 0.5,
+     "exterior": true,
+     "managed_by": "script:demo"
+    },
+    {
+     "id": "ext_s",
+     "a": [
+      44.0,
+      31.75
+     ],
+     "b": [
+      0.0,
+      31.75
+     ],
+     "thickness": 0.5,
+     "exterior": true,
+     "managed_by": "script:demo"
+    },
+    {
+     "id": "ext_w",
+     "a": [
+      0.25,
+      32.0
+     ],
+     "b": [
+      0.25,
+      0.0
+     ],
+     "thickness": 0.5,
+     "exterior": true,
+     "managed_by": "script:demo"
+    },
+    {
+     "id": "w_wing",
+     "a": [
+      14.0,
+      0.5
+     ],
+     "b": [
+      14.0,
+      31.5
+     ],
+     "thickness": 0.4,
+     "managed_by": "script:demo"
+    },
+    {
+     "id": "w_bed_bath",
+     "a": [
+      0.5,
+      14.0
+     ],
+     "b": [
+      14.0,
+      14.0
+     ],
+     "thickness": 0.4,
+     "managed_by": "script:demo"
+    },
+    {
+     "id": "w_bath_bed",
+     "a": [
+      0.5,
+      22.0
+     ],
+     "b": [
+      14.0,
+      22.0
+     ],
+     "thickness": 0.4,
+     "managed_by": "script:demo"
+    },
+    {
+     "id": "w_hall",
+     "a": [
+      18.0,
+      0.5
+     ],
+     "b": [
+      18.0,
+      22.0
+     ],
+     "thickness": 0.4,
+     "managed_by": "script:demo"
+    },
+    {
+     "id": "w_pantry",
+     "a": [
+      30.0,
+      0.5
+     ],
+     "b": [
+      30.0,
+      5.0
+     ],
+     "thickness": 0.4,
+     "managed_by": "script:demo"
+    }
+   ],
+   "openings": [
+    {
+     "id": "front_door",
+     "kind": "door",
+     "a": [
+      24.0,
+      31.75
+     ],
+     "b": [
+      27.0,
+      31.75
+     ],
+     "entity": "binary_sensor.front_door",
+     "lock": "lock.front_door",
+     "hinge": [
+      27,
+      31.5
+     ],
+     "swing_to": [
+      27,
+      28.5
+     ],
+     "managed_by": "script:demo"
+    },
+    {
+     "id": "back_slider",
+     "kind": "slider",
+     "a": [
+      21.0,
+      0.25
+     ],
+     "b": [
+      27.0,
+      0.25
+     ],
+     "entity": "binary_sensor.back_door",
+     "managed_by": "script:demo"
+    },
+    {
+     "id": "master_door",
+     "kind": "door",
+     "a": [
+      14.0,
+      3.0
+     ],
+     "b": [
+      14.0,
+      5.8
+     ],
+     "hinge": [
+      14,
+      3
+     ],
+     "swing_to": [
+      11.2,
+      3
+     ],
+     "managed_by": "script:demo"
+    },
+    {
+     "id": "bath_door",
+     "kind": "door",
+     "a": [
+      14.0,
+      16.0
+     ],
+     "b": [
+      14.0,
+      18.5
+     ],
+     "hinge": [
+      14,
+      18.5
+     ],
+     "swing_to": [
+      11.5,
+      18.5
+     ],
+     "managed_by": "script:demo"
+    },
+    {
+     "id": "bedroom_door",
+     "kind": "door",
+     "a": [
+      14.0,
+      24.0
+     ],
+     "b": [
+      14.0,
+      26.8
+     ],
+     "hinge": [
+      14,
+      24
+     ],
+     "swing_to": [
+      11.2,
+      24
+     ],
+     "managed_by": "script:demo"
+    },
+    {
+     "id": "hall_living",
+     "kind": "opening",
+     "a": [
+      14.2,
+      22.0
+     ],
+     "b": [
+      17.8,
+      22.0
+     ],
+     "managed_by": "script:demo"
+    },
+    {
+     "id": "master_window",
+     "kind": "window",
+     "a": [
+      0.25,
+      4.0
+     ],
+     "b": [
+      0.25,
+      8.0
+     ],
+     "entity": "binary_sensor.master_window",
+     "managed_by": "script:demo"
+    },
+    {
+     "id": "bedroom_window",
+     "kind": "window",
+     "a": [
+      0.25,
+      25.0
+     ],
+     "b": [
+      0.25,
+      29.0
+     ],
+     "entity": "binary_sensor.bedroom_window",
+     "managed_by": "script:demo"
+    },
+    {
+     "id": "kitchen_window",
+     "kind": "window",
+     "a": [
+      34.0,
+      0.25
+     ],
+     "b": [
+      38.0,
+      0.25
+     ],
+     "entity": "binary_sensor.kitchen_window",
+     "managed_by": "script:demo"
+    },
+    {
+     "id": "living_window_s",
+     "kind": "window",
+     "a": [
+      33.0,
+      31.75
+     ],
+     "b": [
+      39.0,
+      31.75
+     ],
+     "managed_by": "script:demo"
+    },
+    {
+     "id": "living_window_e",
+     "kind": "window",
+     "a": [
+      43.75,
+      20.0
+     ],
+     "b": [
+      43.75,
+      26.0
+     ],
+     "managed_by": "script:demo"
+    }
+   ],
+   "lights": [
+    {
+     "id": "master_fan",
+     "style": "fan",
+     "entity": "light.master_fan_light",
+     "at": [
+      7.0,
+      7.0
+     ],
+     "fan": "fan.master_fan",
+     "model": "fan",
+     "finish": "brushed",
+     "blade_finish": "oak",
+     "blades": 5,
+     "light_kit": "yes",
+     "glass": "opal",
+     "size": 4.25,
+     "managed_by": "script:demo"
+    },
+    {
+     "id": "master_lamp_l",
+     "style": "lamp",
+     "entity": "light.bedside_left",
+     "at": [
+      1.4,
+      3.2
+     ],
+     "model": "table_lamp",
+     "finish": "brass",
+     "managed_by": "script:demo"
+    },
+    {
+     "id": "master_lamp_r",
+     "style": "lamp",
+     "entity": "light.bedside_right",
+     "at": [
+      1.4,
+      10.8
+     ],
+     "model": "table_lamp",
+     "finish": "brass",
+     "managed_by": "script:demo"
+    },
+    {
+     "id": "bath_vanity",
+     "style": "vanity",
+     "entity": "light.bathroom_vanity",
+     "at": [
+      5.0,
+      14.7
+     ],
+     "model": "vanity",
+     "finish": "black",
+     "glass": "opal",
+     "bulbs": 3,
+     "managed_by": "script:demo"
+    },
+    {
+     "id": "bath_shower",
+     "style": "recessed",
+     "entity": "light.bathroom_shower",
+     "at": [
+      11.5,
+      19.5
+     ],
+     "model": "recessed",
+     "managed_by": "script:demo"
+    },
+    {
+     "id": "bedroom_dome",
+     "style": "flush",
+     "entity": "light.bedroom_light",
+     "at": [
+      7.0,
+      27.0
+     ],
+     "model": "dome",
+     "finish": "brushed",
+     "glass": "opal",
+     "managed_by": "script:demo"
+    },
+    {
+     "id": "hall_1",
+     "style": "recessed",
+     "entity": "light.hall",
+     "at": [
+      16.0,
+      5.0
+     ],
+     "model": "recessed",
+     "managed_by": "script:demo"
+    },
+    {
+     "id": "hall_2",
+     "style": "recessed",
+     "entity": "light.hall",
+     "at": [
+      16.0,
+      14.0
+     ],
+     "model": "recessed",
+     "managed_by": "script:demo"
+    },
+    {
+     "id": "dining_chandelier",
+     "style": "chandelier",
+     "entity": "light.dining_chandelier",
+     "at": [
+      24.0,
+      7.5
+     ],
+     "model": "chandelier",
+     "finish": "black",
+     "glass": "clear",
+     "arms": 6,
+     "managed_by": "script:demo"
+    },
+    {
+     "id": "kitchen_pendant_1",
+     "style": "pendant",
+     "entity": "light.kitchen_pendants",
+     "at": [
+      34.0,
+      9.0
+     ],
+     "model": "pendant_globe",
+     "finish": "brass",
+     "glass": "clear",
+     "managed_by": "script:demo"
+    },
+    {
+     "id": "kitchen_pendant_2",
+     "style": "pendant",
+     "entity": "light.kitchen_pendants",
+     "at": [
+      37.0,
+      9.0
+     ],
+     "model": "pendant_globe",
+     "finish": "brass",
+     "glass": "clear",
+     "managed_by": "script:demo"
+    },
+    {
+     "id": "kitchen_pendant_3",
+     "style": "pendant",
+     "entity": "light.kitchen_pendants",
+     "at": [
+      40.0,
+      9.0
+     ],
+     "model": "pendant_globe",
+     "finish": "brass",
+     "glass": "clear",
+     "managed_by": "script:demo"
+    },
+    {
+     "id": "kitchen_under_cabinet",
+     "style": "string",
+     "entity": "light.kitchen_under_cabinet",
+     "path": [
+      [
+       31.0,
+       1.6
+      ],
+      [
+       42.6,
+       1.6
+      ]
+     ],
+     "model": "led_strip",
+     "managed_by": "script:demo"
+    },
+    {
+     "id": "living_fan",
+     "style": "fan",
+     "entity": "light.living_fan_light",
+     "at": [
+      29.0,
+      23.0
+     ],
+     "fan": "fan.living_fan",
+     "model": "fan",
+     "finish": "black",
+     "blade_finish": "walnut",
+     "blades": 3,
+     "light_kit": "yes",
+     "glass": "opal",
+     "size": 4.25,
+     "managed_by": "script:demo"
+    },
+    {
+     "id": "living_floor_lamp",
+     "style": "lamp",
+     "entity": "light.reading_lamp",
+     "at": [
+      19.2,
+      30.4
+     ],
+     "model": "arc_lamp",
+     "finish": "black",
+     "reach": 3,
+     "managed_by": "script:demo"
+    },
+    {
+     "id": "porch",
+     "style": "sconce",
+     "entity": "light.porch",
+     "at": [
+      28.0,
+      32.6
+     ],
+     "model": "lantern",
+     "finish": "black",
+     "glass": "seeded",
+     "managed_by": "script:demo"
+    }
+   ],
+   "objects": [],
+   "sensors": [
+    {
+     "id": "radar_living",
+     "kind": "ld2450",
+     "at": [
+      43.2,
+      31.2
+     ],
+     "heading": 315.0,
+     "fov": 120.0,
+     "range": 19.7,
+     "height": 6.0,
+     "device": "radar-living",
+     "coverage": [
+      "living"
+     ],
+     "status": "active",
+     "mirror": false,
+     "managed_by": "script:demo"
+    },
+    {
+     "id": "radar_dining",
+     "kind": "ld2450",
+     "at": [
+      18.7,
+      0.9
+     ],
+     "heading": 135.0,
+     "fov": 120.0,
+     "range": 19.7,
+     "height": 6.0,
+     "device": "radar-dining",
+     "coverage": [
+      "dining",
+      "kitchen",
+      "living"
+     ],
+     "status": "active",
+     "mirror": false,
+     "managed_by": "script:demo"
+    },
+    {
+     "id": "radar_master_bedroom",
+     "kind": "ld2450",
+     "at": [
+      13.4,
+      7.0
+     ],
+     "heading": 270.0,
+     "fov": 120.0,
+     "range": 19.7,
+     "height": 6.0,
+     "device": "radar-master-bedroom",
+     "coverage": [
+      "master_bedroom"
+     ],
+     "status": "active",
+     "mirror": false,
+     "managed_by": "script:demo"
+    },
+    {
+     "id": "pir_bathroom",
+     "kind": "motion",
+     "at": [
+      13.2,
+      21.2
+     ],
+     "entity": "binary_sensor.bathroom_motion",
+     "rooms": [
+      "bathroom"
+     ],
+     "managed_by": "script:demo"
+    },
+    {
+     "id": "pir_bedroom",
+     "kind": "occupancy",
+     "at": [
+      13.2,
+      31.0
+     ],
+     "entity": "binary_sensor.bedroom_occupancy",
+     "rooms": [
+      "bedroom"
+     ],
+     "managed_by": "script:demo"
+    },
+    {
+     "id": "cam_front",
+     "kind": "camera",
+     "at": [
+      22.5,
+      32.2
+     ],
+     "heading": 180.0,
+     "fov": 95.0,
+     "range": 30.0,
+     "entity": "camera.front_door",
+     "model": "doorbell",
+     "managed_by": "script:demo"
+    }
+   ],
+   "zones": [
+    {
+     "id": "couch",
+     "kind": "zone",
+     "name": "Couch",
+     "polygon": [
+      [
+       22.0,
+       24.0
+      ],
+      [
+       36.0,
+       24.0
+      ],
+      [
+       36.0,
+       27.5
+      ],
+      [
+       22.0,
+       27.5
+      ]
+     ],
+     "managed_by": "script:demo"
+    },
+    {
+     "id": "dining_table",
+     "kind": "zone",
+     "name": "Dining Table",
+     "polygon": [
+      [
+       20.5,
+       4.5
+      ],
+      [
+       27.5,
+       4.5
+      ],
+      [
+       27.5,
+       10.5
+      ],
+      [
+       20.5,
+       10.5
+      ]
+     ],
+     "managed_by": "script:demo"
+    },
+    {
+     "id": "living_fan_ignore",
+     "kind": "ignore",
+     "name": "Living fan",
+     "polygon": [
+      [
+       27.0,
+       21.0
+      ],
+      [
+       31.0,
+       21.0
+      ],
+      [
+       31.0,
+       25.0
+      ],
+      [
+       27.0,
+       25.0
+      ]
+     ],
+     "managed_by": "script:demo"
+    }
+   ],
+   "labels": [
+    {
+     "id": "label_porch",
+     "text": "Porch",
+     "at": [
+      28.0,
+      34.4
+     ],
+     "size": 0.9,
+     "managed_by": "script:demo"
+    }
+   ],
+   "devices": [
+    {
+     "id": "thermostat",
+     "kind": "thermostat",
+     "at": [
+      16.0,
+      9.5
+     ],
+     "entity": "climate.thermostat",
+     "name": "Thermostat",
+     "variant": "simple",
+     "size": 2,
+     "managed_by": "script:demo"
+    },
+    {
+     "id": "vacuum",
+     "kind": "vacuum",
+     "at": [
+      42.0,
+      12.5
+     ],
+     "entity": "vacuum.robot",
+     "battery": "sensor.robot_battery",
+     "error": "binary_sensor.robot_problem",
+     "managed_by": "script:demo"
+    },
+    {
+     "id": "washer",
+     "kind": "appliance",
+     "at": [
+      2.5,
+      20.0
+     ],
+     "type": "washer",
+     "name": "Washer",
+     "running": "binary_sensor.washer_running",
+     "progress": "sensor.washer_progress",
+     "remaining": "sensor.washer_remaining",
+     "managed_by": "script:demo"
+    }
+   ]
+  }
+ ]
+}

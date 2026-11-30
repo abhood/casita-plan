@@ -1,0 +1,4 @@
+# planlib, tests and tools (the integration itself needs nothing beyond Home Assistant)
+pyyaml>=6
+pytest>=8
+matplotlib>=3.8   # tools/preview.py only

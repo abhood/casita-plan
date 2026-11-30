@@ -1,0 +1,21 @@
+# Casita Plan radar node. Copy this file to e.g. radar-living.yaml, edit the substitutions, and copy it AND
+# packages/ld2450-xiao-c6.yaml into the ESPHome Builder (/config/esphome/radar-living.yaml and
+# /config/esphome/packages/ld2450-xiao-c6.yaml). Your copies hold an API key: keep them out of git.
+substitutions:
+  node_name: radar-living          # the `device` you enter for the radar in the Casita Plan editor
+  friendly_name: Radar Living
+  # 32 random bytes, base64. Generate one per node:
+  #   python -c "import os,base64;print(base64.b64encode(os.urandom(32)).decode())"
+  api_key: "REPLACE_WITH_YOUR_KEY"
+  external_antenna: ALWAYS_OFF     # ALWAYS_ON if you fit a U.FL antenna
+
+packages:
+  radar: !include packages/ld2450-xiao-c6.yaml
+
+# Optional: a static IP instead of DHCP (pick a free address outside your router's DHCP pool).
+# wifi:
+#   manual_ip:
+#     static_ip: 192.168.1.50
+#     gateway: 192.168.1.1
+#     subnet: 255.255.255.0
+#     dns1: 192.168.1.1

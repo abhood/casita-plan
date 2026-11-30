@@ -1,0 +1,225 @@
+# Plan file format
+
+Home Assistant keeps the plan at `/config/casita_plan/plan.yaml`. It is plain YAML, validated on every load and save by
+`validate()` in [`planlib/model.py`](../planlib/model.py). A complete example is
+[`examples/demo-house/plan.yaml`](../examples/demo-house/plan.yaml).
+
+## Coordinates
+
+- **Units: feet.** Decimals are fine (`14.25` is 14′ 3″).
+- **x grows east (right), y grows south (down the screen),** as in SVG. Pick any origin; the outside north-west corner
+  of the house is a good one.
+- **Headings are degrees clockwise from plan-up:** 0 = up/north, 90 = right/east, 180 = down/south, 270 = left/west.
+- Points are `[x, y]`. Polygons are lists of points (at least 3, not closed: the last point joins the first).
+
+## Top level
+
+```yaml
+version: 1              # schema version (must be 1)
+revision: 12            # bumped on every save; used to refuse conflicting saves
+units: ft
+frame: {x: east, y: south, heading: deg clockwise from plan-up (north)}   # informational
+floors:
+  - id: main
+    name: Main floor
+    extent: [-3, -3, 47, 36]      # x0, y0, x1, y1: the area "fit" frames
+    rooms: [...]
+    walls: [...]
+    openings: [...]
+    lights: [...]
+    sensors: [...]
+    zones: [...]
+    labels: [...]
+    devices: [...]
+    objects: [...]
+background:                         # optional image under everything
+  image: floorplan.svg              # a file in /config/casita_plan/ or /config/casita_plan/assets/
+  extent: [-3, -3, 47, 36]          # where the image's corners land, in feet
+tracking: {}                        # optional tracker tuning, see tracking.md
+```
+
+Only the **first floor** is used today.
+
+## Common rules
+
+- Every item in every collection has an `id`: lowercase letters, digits, `_` and `-`, starting with a letter or
+  digit. Ids are unique across the **whole plan**, because they become entity ids.
+- `managed_by: script:<name>` marks an item a Python build script owns (see
+  [python-authoring.md](python-authoring.md)). Leave it off for anything you maintain by hand or in the GUI.
+- `name` is optional almost everywhere. It is shown in the UI and used for entity names.
+- Unknown keys are kept and ignored, so you can add notes.
+
+## rooms
+
+```yaml
+- id: living
+  name: Living Room
+  area: living_room              # optional: the HA area id (for reference)
+  polygon: [[14.2, 22], [18.2, 22], [18.2, 14], [43.5, 14], [43.5, 31.5], [14.2, 31.5]]
+  label_at: [30, 29]             # optional label position
+```
+
+Draw room polygons on the **inside** faces of the walls. Rooms are used for occupancy tint, for radar coverage
+clipping, and for entities. Rooms next to each other may share edges.
+
+## walls
+
+```yaml
+- id: ext_n
+  a: [0, 0.25]                   # centre-line ends
+  b: [44, 0.25]
+  thickness: 0.5                 # feet
+  exterior: true                 # optional: drawn heavier
+```
+
+## openings
+
+```yaml
+- id: front_door
+  kind: door                     # door | window | slider | garage_door | barn_door | opening
+  a: [24, 31.75]                 # the two ends of the opening, on the wall's centre line
+  b: [27, 31.75]
+  entity: binary_sensor.front_door   # optional: contact sensor (or cover.* for a garage door)
+  lock: lock.front_door              # optional
+  hinge: [27, 31.5]              # door only: hinge point...
+  swing_to: [27, 28.5]           # ...and where the leaf ends when fully open (draws the swing arc)
+  cut: true                      # optional: cut the opening out of the wall
+```
+
+An opening with an `entity` shows open/closed live. A `lock` adds a lock badge.
+
+## lights
+
+```yaml
+- id: living_fan
+  at: [29, 23]
+  entity: light.living_fan_light     # light.* or switch.*
+  fan: fan.living_fan                # optional: ceiling fan (the blades spin; tap them for speed)
+  style: fan                         # legacy hint used when there is no `model`
+  model: fan                         # look from the fixture library (see below)
+  finish: black                      # orb | brushed | stainless | black | white | brass
+  glass: opal                        # opal | clear | seeded | white
+  size: 4.25                         # feet (diameter / width)
+  rotate: 0                          # wall fixtures: 0 = mounted on a wall to the north
+  blades: 3                          # model parameters...
+  blade_finish: walnut
+  light_kit: "yes"
+
+- id: kitchen_under_cabinet          # strings and strips follow a path instead of a point
+  path: [[31, 1.6], [42.6, 1.6]]
+  entity: light.kitchen_under_cabinet
+  model: led_strip
+```
+
+Several fixtures can share one entity; for example, three pendants on `light.kitchen_pendants`. They then glow
+together.
+
+**Models** (`model:`) and their parameters:
+
+| Model | Parameters |
+|---|---|
+| `recessed`, `recessed_square`, `dome`, `semi_flush`, `spot`, `bulb` | |
+| `pendant_simple`, `pendant_globe`, `pendant_dome`, `ramsele`, `sphere_lamp` | |
+| `drum`, `table_lamp`, `floor_lamp` | `shade` (linen, cream, white, grey, black) |
+| `chandelier` | `arms` (3–12), `shape` (globe, cone, bell, candle), `hoop` (`yes`/`no`) |
+| `vanity` | `bulbs` (1–6), `shape` |
+| `fan` | `blades` (3–8), `blade_finish` (walnut, oak, black, white, brushed), `light_kit` (`yes`/`no`) |
+| `arc_lamp` | `shade`, `reach` (ft), `angle` (°), `base` (ft) |
+| `lantern`, `wall_sconce`, `led_strip` | |
+| `flood` | `heads` (1–3) |
+| `string_market`, `string_fairy` | `spacing` (ft) |
+
+The editor shows the same list with previews. Omitted parameters take their defaults.
+
+## sensors
+
+```yaml
+# LD2450 radar
+- id: radar_living
+  kind: ld2450
+  at: [43.2, 31.2]               # mount point
+  heading: 315                   # facing direction
+  fov: 120                       # degrees (required for ld2450 / ld2410 / mmwave / camera)
+  range: 19.7                    # feet (required for the same kinds)
+  height: 6                      # feet, informational
+  mirror: false                  # flip left/right (radar mounted upside down)
+  device: radar-living           # ESPHome node name -> sensor.radar_living_target_<n>_x / _y / _speed
+  coverage: [living]             # drop detections outside these rooms
+  status: active                 # proposed | active | disabled (disabled = ignored by the tracker)
+  # entity_prefix: my_radar      # optional: use sensor.my_radar_target_<n>_x ... instead
+  # entities:                    # optional: name every entity yourself
+  #   target_1_x: sensor.something
+  #   target_1_y: ...
+  #   target_1_speed: ...
+
+# Presence / PIR / occupancy sensor
+- id: pir_bathroom
+  kind: motion                   # motion | occupancy | presence | ld2410 | mmwave
+  at: [13.2, 21.2]
+  entity: binary_sensor.bathroom_motion
+  rooms: [bathroom]              # these rooms are occupied while the entity is on
+  hidden: false                  # optional: don't draw the icon
+
+# Camera
+- id: cam_front
+  kind: camera
+  at: [22.5, 32.2]
+  heading: 180
+  fov: 95
+  range: 30
+  entity: camera.front_door
+  model: doorbell                # hardware name (free text); `look` picks the icon: cam_bullet, cam_turret,
+                                 # cam_dome, cam_dual, cam_doorbell, cam_indoor
+```
+
+Other kinds, `contact` and `other`, are drawn but take no part in tracking.
+
+## zones
+
+```yaml
+- id: couch
+  kind: zone                     # zone -> entities; ignore -> radar detections inside are dropped
+  name: Couch
+  polygon: [[22, 24], [36, 24], [36, 27.5], [22, 27.5]]
+```
+
+Zones can overlap rooms and each other. Ignore zones apply to every radar.
+
+## labels
+
+```yaml
+- id: label_porch
+  text: Porch
+  at: [28, 34.4]
+  size: 0.9                      # text height scale
+```
+
+## devices
+
+Live widgets. All take `id`, `kind`, `at`, and optionally `name`, `size` (scale) and `rotate`. Tapping a widget opens
+its detail card; `navigate: /dashboard-path` opens a dashboard instead.
+
+| `kind` | Fields |
+|---|---|
+| `thermostat` | `entity` (climate), `variant`: `simple` · `full` · `minisplit` (a wall unit; wall to the north) · `hot_tub` |
+| `thermostat` + `variant: hot_tub` | `entity` (climate), and optionally `heating`, `status` (text sensor), `soak` (input_datetime), `cancel` (script), `jets`, `lights` |
+| `vacuum` | `entity` (vacuum), optionally `battery`, `error`; `at` is the dock |
+| `energy` | `power` (W), optionally `energy` (today), `cost`, `period` (rate period sensor), `circuits` (a list of power sensors; the busiest are listed), `max_power`, `top` |
+| `car` | `lock`, `level` (fuel or battery %), optionally `range`, `charging`, `tracker` (shows *Away*), `footprint: [length, width]` |
+| `appliance` | `type`: washer · dryer · dishwasher · range · oven · microwave · printer · fridge · water_heater · generic. `running` (binary_sensor, a state sensor, or a power sensor with `min_power`), optionally `progress`, `remaining`, `error`, `warning`, `label` |
+
+## objects
+
+`objects` (furniture and the like: `id`, `type`, `at`, `rotate`) is accepted and kept, but not drawn yet. Furniture
+currently belongs in the background image.
+
+## tracking
+
+Optional tuning for the tracker; see [tracking.md](tracking.md#tuning).
+
+## Validation errors
+
+A plan that fails validation is not loaded. The error names the item, e.g.
+`main/sensors/radar_living: heading required for ld2450`. When a save from the editor fails validation, the plan on disk
+is left as it was. When a hand-edited file fails, the integration keeps the last good plan and logs the error. If it is
+invalid when Home Assistant starts, the integration does not set up until the file is fixed.

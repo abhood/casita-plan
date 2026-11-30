@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.pyc
+.venv*/
+.pytest_cache/
+preview.png
+
+# Node
+frontend/node_modules/
+
+# Your own house: plans, backgrounds and ESPHome node files stay local
+plan/*
+!plan/README.md
+esphome/*.yaml
+!esphome/radar-node.example.yaml
+!esphome/secrets.example.yaml
+esphome/.esphome/
+secrets.yaml
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

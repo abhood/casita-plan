@@ -1,0 +1,162 @@
+# Casita Plan radar node: Seeed XIAO ESP32C6 + HLK-LD2450.  https://github.com/OWNER/casita-plan/blob/main/docs/esphome.md
+# Wiring: LD2450 5V -> XIAO 5V (VBUS, needs USB power), GND -> GND, LD2450 TX -> D7 (GPIO17), LD2450 RX -> D6 (GPIO16).
+# Entity ids come out as sensor.<node_name with _>_target_1_x ... which Casita Plan resolves from the sensor's `device`.
+#
+# The node file must set: node_name, friendly_name, api_key. Optional: external_antenna, update_interval.
+# SPDX-License-Identifier: MIT
+substitutions:
+  update_interval: 100ms     # how often X/Y may be published (ESPHome's default for LD2450 is 1 Hz: too slow for live dots)
+  external_antenna: ALWAYS_OFF   # ALWAYS_ON selects the U.FL connector instead of the built-in ceramic antenna
+
+esphome:
+  name: ${node_name}
+  friendly_name: ${friendly_name}
+  min_version: 2025.11.0
+  project:
+    name: casita.ld2450_node
+    version: "0.1.0"
+
+esp32:
+  board: esp32-c6-devkitc-1
+  variant: esp32c6
+  framework:
+    type: esp-idf
+
+logger:
+  level: INFO
+  baud_rate: 0               # keep the USB log, no UART logging (UART is the radar)
+
+api:
+  encryption:
+    key: ${api_key}
+
+ota:
+  - platform: esphome
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  # DHCP by default. For a static address (handy when mDNS is unreliable), add a wifi: manual_ip: block in the node
+  # file: see radar-node.example.yaml.
+  ap:
+    ssid: "${friendly_name} Fallback"
+
+captive_portal:
+
+# XIAO ESP32C6 RF switch: GPIO3 low powers it, GPIO14 low = built-in ceramic antenna (high = U.FL external)
+switch:
+  - platform: gpio
+    id: rf_switch_power
+    pin: GPIO3
+    restore_mode: ALWAYS_OFF
+    internal: true
+  - platform: gpio
+    id: rf_antenna_select
+    pin: GPIO14
+    restore_mode: ${external_antenna}
+    internal: true
+  - platform: ld2450
+    ld2450_id: radar
+    bluetooth:
+      name: Radar Bluetooth
+      restore_mode: ALWAYS_OFF
+    multi_target:
+      name: Multi Target Tracking
+
+uart:
+  id: uart_radar
+  tx_pin: GPIO16             # D6 -> LD2450 RX
+  rx_pin: GPIO17             # D7 <- LD2450 TX
+  baud_rate: 256000
+  parity: NONE
+  stop_bits: 1
+
+ld2450:
+  id: radar
+  uart_id: uart_radar
+
+binary_sensor:
+  - platform: ld2450
+    ld2450_id: radar
+    has_target:
+      name: Presence
+    has_moving_target:
+      name: Moving Target
+    has_still_target:
+      name: Still Target
+    connected:
+      name: Radar Link
+
+sensor:
+  - platform: ld2450
+    ld2450_id: radar
+    target_count:
+      name: Target Count
+    target_1:
+      x:
+        name: Target 1 X
+        filters:
+          - throttle_with_priority:
+              timeout: ${update_interval}
+              value: [nan, 0]
+      y:
+        name: Target 1 Y
+        filters:
+          - throttle_with_priority:
+              timeout: ${update_interval}
+              value: [nan, 0]
+      speed: {name: Target 1 Speed, filters: [throttle: 500ms]}
+    target_2:
+      x:
+        name: Target 2 X
+        filters:
+          - throttle_with_priority:
+              timeout: ${update_interval}
+              value: [nan, 0]
+      y:
+        name: Target 2 Y
+        filters:
+          - throttle_with_priority:
+              timeout: ${update_interval}
+              value: [nan, 0]
+      speed: {name: Target 2 Speed, filters: [throttle: 500ms]}
+    target_3:
+      x:
+        name: Target 3 X
+        filters:
+          - throttle_with_priority:
+              timeout: ${update_interval}
+              value: [nan, 0]
+      y:
+        name: Target 3 Y
+        filters:
+          - throttle_with_priority:
+              timeout: ${update_interval}
+              value: [nan, 0]
+      speed: {name: Target 3 Speed, filters: [throttle: 500ms]}
+  - platform: wifi_signal
+    name: WiFi Signal
+    update_interval: 60s
+    entity_category: diagnostic
+
+number:
+  - platform: ld2450
+    ld2450_id: radar
+    presence_timeout:
+      name: Presence Timeout
+
+button:
+  - platform: ld2450
+    ld2450_id: radar
+    restart:
+      name: Radar Restart
+    factory_reset:
+      name: Radar Factory Reset
+  - platform: restart
+    name: Restart
+
+text_sensor:
+  - platform: ld2450
+    ld2450_id: radar
+    version:
+      name: Radar Firmware

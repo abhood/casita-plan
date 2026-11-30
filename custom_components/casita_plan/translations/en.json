@@ -1,0 +1,13 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Casita Plan",
+        "description": "Live floor plan with people tracking. The plan is read from /config/casita_plan/plan.yaml (an empty plan is created if it is missing)."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Casita Plan is already set up."
+    }
+  }
+}
