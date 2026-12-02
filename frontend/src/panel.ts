@@ -1,6 +1,6 @@
 import { LitElement, css, html, nothing, type TemplateResult } from "lit";
 import {
-  assetUrl, coverageMap, discoverRadars, getPlan, heatmap, learnStart, learnStop, recordStart, recordStop, savePlan, solvePose,
+  assetUrl, coverageMap, discoverRadars, getPlan, ghosts, heatmap, learnStart, learnStop, recordStart, recordStop, savePlan, solvePose,
   subscribePlan, subscribeTracks, suggestCoverage, uploadAsset,
 } from "./api";
 import { DEVICE_KINDS } from "./devices";
@@ -51,6 +51,13 @@ const TRACKING_FIELDS: [string, string, number, number][] = [
   ["room_margin_ft", "Room edge tolerance (ft)", 0.6, 0.1],
   ["room_hold_ft", "Room change hysteresis (ft)", 1.5, 0.1],
   ["doorway_ft", "Doorway match distance (ft)", 2.5, 0.1],
+  ["handover_s", "Pick up a lost person again within (s)", 10, 1],
+  ["handover_ft", "... if they reappear within (ft)", 4, 0.5],
+  ["dock_ft", "Vacuum: tracks leaving within (ft) of the dock", 3, 0.5],
+  ["approach_ft", "Approach events: within (ft) of a door", 6, 0.5],
+  ["approach_s", "... reaching it within (s)", 2.5, 0.5],
+  ["approach_speed_ftps", "... walking at least (ft/s)", 1.2, 0.1],
+  ["pet_quiet_s", "Pet filter: room empty for (s)", 1800, 60],
 ];
 const LS_LAYERS = "casita-plan-layers";
 const LS_FLOOR = "casita-plan-floor";
@@ -462,6 +469,18 @@ export class CasitaPlanPanel extends LitElement {
         : "Nothing kept triggering the radars: no ignore zones needed.", 6000);
     } catch (e: any) { this._msg = `Learn: ${e?.message ?? e}`; }
   };
+  private suggestGhosts = async (): Promise<void> => {
+    try {
+      const fid = this.floor?.id;
+      const s = await ghosts(this.hass);
+      this._suggest = s.filter((z) => !fid || z.floor === fid).map((z) => z.polygon);
+      this.flash(this._suggest.length ? `${this._suggest.length} spot${this._suggest.length > 1 ? "s" : ""} held a 'person' who never walked in or moved.`
+        : "No still tracks that look like reflections. Mark seating, beds and desks as zone types so they are never suggested.", 6000);
+    } catch (err) {
+      this.flash(`Could not get suggestions: ${(err as Error).message}`, 6000);
+    }
+  };
+
   private acceptSuggestions = (): void => {
     if (!this._editing) this.startEdit();
     const f = this.floor!;
@@ -566,7 +585,7 @@ export class CasitaPlanPanel extends LitElement {
   protected render() {
     setLanguage(this.hass);
     const sel = this.selectedItem();
-    const people = this._tracks.tracks.filter((t) => t.confirmed).length;
+    const people = this._tracks.tracks.filter((t) => t.confirmed && !t.kind).length;
     const floors = this._plan?.floors ?? [];
     const f = this.floor;
     const empty = !!f && !f.rooms.length && !f.walls.length && !this.background();
@@ -774,6 +793,9 @@ export class CasitaPlanPanel extends LitElement {
               ${[[300, "5 min"], [600, "10 min"], [1800, "30 min"], [3600, "1 hour"], [28800, "8 hours (overnight)"]].map(([v, l]) =>
                 html`<option value=${v} ?selected=${this._learnFor === v}>${l}</option>`)}</select>
               <button @click=${this.startLearn}>Start</button></div>`}
+        ${!learning?.active ? html`<div class="btns"><button @click=${this.suggestGhosts}
+            title="Spots where a 'person' appeared mid-room and has not moved for 15 min or more (seating, bed, workstation and bath zones are skipped)">
+            Suggest from still tracks</button></div>` : nothing}
         ${this._suggest.length ? html`<div class="btns"><button class="primary" @click=${this.acceptSuggestions}>Add ${this._suggest.length} ignore
           zone${this._suggest.length > 1 ? "s" : ""}</button><button @click=${() => (this._suggest = [])}>Discard</button></div>` : nothing}
       </div>
@@ -799,7 +821,7 @@ export class CasitaPlanPanel extends LitElement {
   private renderSettings(): TemplateResult {
     const plan = this._plan!;
     const f = this.floor!;
-    const tr = (plan.tracking ?? {}) as Record<string, number | string>;
+    const tr = (plan.tracking ?? {}) as Record<string, number | string | boolean>;
     const bg = this.background();
     const people = plan.people ?? [];
     const change = (fn: () => void) => { if (!this._editing) this.startEdit(); fn(); this.commit(); };
@@ -831,8 +853,10 @@ export class CasitaPlanPanel extends LitElement {
             if (this.floorIndex() === 0) delete this._plan!.background; else delete (this.floor as any).background; })}>Remove</button></div>` : nothing}
       </div>
       <div class="box"><div class="boxhead">People names</div>
-        <div class="hint">Link each person to a room-level presence entity (Bermuda, ESPresense, a phone's area sensor). When they are the only track in
-          that room, their dot gets their name and <code>sensor.plan_&lt;name&gt;_room</code> follows them.</div>
+        <div class="hint">Link each person to a room-level presence entity (Bermuda, ESPresense, a phone's or watch's area sensor). When they are the only
+          unnamed track in that room, their dot gets their name and keeps it as they move, even if the phone stays behind. The name is dropped
+          when two named people cross paths or the phone moves to another room, and comes back when it is unambiguous again.
+          <code>sensor.plan_&lt;name&gt;_room</code> follows them.</div>
         ${people.map((p, i) => html`<div class="person"><input placeholder="Name" .value=${p.name}
             @change=${(e: Event) => change(() => { people[i].name = (e.target as HTMLInputElement).value.trim(); })} />
           <input placeholder="sensor.phone_area" list="person-ents" .value=${p.entity}
@@ -853,6 +877,12 @@ export class CasitaPlanPanel extends LitElement {
             const v = (e.target as HTMLInputElement).value; const t = { ...tr };
             if (v === "") delete t[k]; else t[k] = Number(v);
             this._plan!.tracking = t; })} /></label>`)}
+        <label class="kv" title="A track that appears mid-room in a room whose doors all have contact sensors, are closed, and nobody has been in for a while, is a pet">
+          <span>Pet filter (needs door sensors)</span><input type="checkbox" .checked=${!!tr.pet_filter}
+          @change=${(e: Event) => change(() => {
+            const t = { ...tr };
+            if ((e.target as HTMLInputElement).checked) t.pet_filter = true; else delete t.pet_filter;
+            this._plan!.tracking = t; })} /></label>
         <div class="hint">Empty = default. Takes effect when saved.</div>
       </div>`;
   }

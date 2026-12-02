@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import itertools
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Iterable
 
 from .geometry import point_in_polygon, segment_distance, sensor_to_plan
@@ -45,6 +45,17 @@ class Detection:
     sigma: float = 0.3          # expected position error, ft
 
 
+#: still-person hold by zone `type`: (seconds a lost track is kept in the zone, seconds while its `hold_when` entity is on)
+ZONE_TYPES: dict[str, tuple[float, float]] = {
+    "seating": (600.0, 2700.0),      # sofa, armchair, recliner: 10 min, 45 min while e.g. the TV plays
+    "bed": (1800.0, 36000.0),        # 30 min, 10 h while e.g. a sleep-mode helper or bed sensor is on
+    "workstation": (600.0, 3600.0),  # desk: 10 min, 1 h while e.g. the PC is on
+    "bath": (600.0, 2400.0),         # tub, toilet: 10 min, 40 min while e.g. the fan or a leak-free tub sensor is on
+}
+#: track kinds: only people are counted, named and reported
+PERSON, VACUUM, PET = "person", "vacuum", "pet"
+
+
 @dataclass
 class Track:
     id: int
@@ -59,8 +70,22 @@ class Track:
     room: str | None = None
     zones: list[str] = field(default_factory=list)
     zone_since: dict[str, float] = field(default_factory=dict)
-    name: str | None = None                  # person label (set by the integration, e.g. from BLE room presence)
+    name: str | None = None                  # person label (set by the integration's identity binding)
     announced: bool = False                  # enter events sent (a track only reports once it is confirmed)
+    kind: str = PERSON                       # person | vacuum | pet (vacuums and pets are tracked but not counted)
+    origin: str = "spawn"                    # door: first seen near a doorway; spawn: appeared mid-room
+    held: str | None = None                  # zone id keeping this (undetected, still) person on the plan
+    resumed: int = 0                         # times this track was handed over from a lost one
+    lost_at: float = 0.0
+    approached: dict[str, float] = field(default_factory=dict)   # opening id -> when an approach event was sent
+    # position statistics (for ghost detection): first point, running mean, sum of squared distances, farthest point
+    n: int = 0
+    x0: float = 0.0
+    y0: float = 0.0
+    mx: float = 0.0
+    my: float = 0.0
+    m2: float = 0.0
+    max_disp: float = 0.0
     # Kalman covariance per axis, row-major [[p_pos, p_pv], [p_vp, p_vel]]
     px: list[float] = field(default_factory=lambda: [1.0, 0.0, 0.0, 4.0])
     py: list[float] = field(default_factory=lambda: [1.0, 0.0, 0.0, 4.0])
@@ -69,12 +94,37 @@ class Track:
     def confirmed(self) -> bool:
         return self.hits >= 2
 
+    @property
+    def counted(self) -> bool:
+        """A confirmed person (not a vacuum or a pet): what occupancy, events and names are about."""
+        return self.hits >= 2 and self.kind == PERSON
+
+    @property
+    def spread(self) -> float:
+        """RMS distance of this track's positions from their mean, ft."""
+        return math.sqrt(self.m2 / self.n) if self.n > 1 else 0.0
+
+    def observe(self) -> None:
+        """Add the current position to the running statistics."""
+        if self.n == 0:
+            self.x0, self.y0, self.mx, self.my = self.x, self.y, self.x, self.y
+        self.n += 1
+        dx, dy = self.x - self.mx, self.y - self.my
+        self.mx += dx / self.n
+        self.my += dy / self.n
+        self.m2 += dx * (self.x - self.mx) + dy * (self.y - self.my)
+        self.max_disp = max(self.max_disp, math.hypot(self.x - self.x0, self.y - self.y0))
+
     def as_dict(self, now: float) -> dict:
         d = {"id": self.id, "x": round(self.x, 3), "y": round(self.y, 3), "vx": round(self.vx, 3), "vy": round(self.vy, 3),
              "room": self.room, "zones": self.zones, "confirmed": self.confirmed, "sources": self.sources,
              "age": round(now - self.created, 1), "stale": round(now - self.last_seen, 2)}
         if self.name:
             d["name"] = self.name
+        if self.kind != PERSON:
+            d["kind"] = self.kind
+        if self.held:
+            d["held"] = self.held
         return d
 
 
@@ -94,6 +144,16 @@ class TrackerSettings:
     room_margin_ft: float = 0.6        # tolerance when clipping to coverage rooms (walls are thick, radar is noisy)
     room_hold_ft: float = 1.5          # a track keeps its room until it is this far past the boundary
     doorway_ft: float = 2.5            # how near an opening a room change must happen to be credited to it
+    handover_s: float = 10.0           # a new track this soon after a person was lost nearby continues that person ...
+    handover_ft: float = 4.0           # ... if it appears within this distance (keeps id, name, zone timers)
+    dock_ft: float = 3.0               # a track appearing this near a vacuum's dock while it is out is the vacuum
+    pet_filter: bool = False           # tag tracks that appear in a closed, long-empty room as pets
+    pet_quiet_s: float = 1800.0        # ... "long-empty": no person in the room for this long
+    approach_ft: float = 6.0           # approach events: a person within this distance of a doorway ...
+    approach_s: float = 2.5            # ... who will reach it within this many seconds ...
+    approach_speed_ftps: float = 1.2   # ... walking at least this fast toward it
+    ghost_min_s: float = 900.0         # ghost suggestions: a track that appeared mid-room, lasted this long ...
+    ghost_spread_ft: float = 0.6       # ... and never moved more than this (RMS) is probably a reflection
 
 
 # ---------------------------------------------------------------------------------------------------- assignment
@@ -170,18 +230,31 @@ def _kf_update(pos: float, vel: float, P: list[float], z: float, r: float) -> tu
 # ---------------------------------------------------------------------------------------------------- tracker
 class Tracker:
     def __init__(self, rooms: list[dict], zones: list[dict], radars: list[RadarConfig],
-                 settings: TrackerSettings | None = None, openings: list[dict] | None = None):
+                 settings: TrackerSettings | None = None, openings: list[dict] | None = None,
+                 docks: dict[str, tuple[float, float]] | None = None):
         self.rooms = {r["id"]: r for r in rooms}
         self.zones = [z for z in zones if z.get("kind", "zone") == "zone"]
         self.ignore = [z for z in zones if z.get("kind") == "ignore"]
         self.openings = [o for o in (openings or []) if o.get("a") and o.get("b") and o.get("kind") not in WINDOW_KINDS]
         self.radars = {r.id: r for r in radars}
         self.s = settings or TrackerSettings()
+        self.docks = dict(docks or {})              # vacuum device id -> dock point
         self.tracks: list[Track] = []
         self.inactive_zones: set[str] = set()      # conditional ignore zones whose `active_when` entity is off
+        self.extended_zones: set[str] = set()      # typed zones whose `hold_when` entity is on (longer hold)
+        self.vacuums_out: set[str] = set()         # vacuum device ids that are away from their dock
+        self.open_doors: set[str] = set()          # opening ids whose entity reports open (or unknown)
         self.events: list[dict] = []               # transitions from the last update()
         self._ids = itertools.count(1)
         self._t = 0.0
+        self._t0: float | None = None
+        self._lost: list[Track] = []               # recently lost people, for handover
+        self._room_seen: dict[str, float] = {}     # room -> last time a person was in it
+        # rooms each doorway joins (an opening whose midpoint is within 1 ft of the room)
+        self.door_rooms: dict[str, list[str]] = {}
+        for o in self.openings:
+            mx, my = (o["a"][0] + o["b"][0]) / 2, (o["a"][1] + o["b"][1]) / 2
+            self.door_rooms[o["id"]] = [rid for rid in self.rooms if self._near_room(mx, my, rid, 1.0)]
 
     # ------------------------------------------------------------------ geometry helpers
     def room_at(self, x: float, y: float, candidates: Iterable[str] | None = None) -> str | None:
@@ -203,6 +276,9 @@ class Tracker:
         offsets = ((m, 0), (-m, 0), (0, m), (0, -m), (d, d), (d, -d), (-d, d), (-d, -d))
         return any(point_in_polygon((x + dx, y + dy), r["polygon"]) for dx, dy in offsets)
 
+    def near_room(self, x: float, y: float, rid: str, margin: float) -> bool:
+        return self._near_room(x, y, rid, margin)
+
     def zones_at(self, x: float, y: float) -> list[str]:
         return [z["id"] for z in self.zones if point_in_polygon((x, y), z["polygon"])]
 
@@ -216,10 +292,29 @@ class Tracker:
             d = segment_distance((x, y), o["a"], o["b"])
             if d > best_d:
                 continue
-            mx, my = (o["a"][0] + o["b"][0]) / 2, (o["a"][1] + o["b"][1]) / 2
-            if self._near_room(mx, my, a, 1.0) and self._near_room(mx, my, b, 1.0):
+            rooms = self.door_rooms.get(o["id"], [])
+            if a in rooms and b in rooms:
                 best, best_d = o["id"], d
         return best
+
+    def near_doorway(self, x: float, y: float) -> bool:
+        return any(segment_distance((x, y), o["a"], o["b"]) <= self.s.doorway_ft for o in self.openings)
+
+    def closed_rooms(self) -> set[str]:
+        """Rooms whose every doorway has a contact sensor reporting closed (nobody can walk in unseen)."""
+        doors: dict[str, list[dict]] = {}
+        for o in self.openings:
+            for rid in self.door_rooms.get(o["id"], []):
+                doors.setdefault(rid, []).append(o)
+        return {rid for rid, os_ in doors.items()
+                if all(o.get("entity") and o["id"] not in self.open_doors for o in os_)}
+
+    def zone_hold(self, z: dict) -> float:
+        """Seconds a lost track stays in zone z: its hold_s (or its type's default), longer while `hold_when` is on."""
+        base, ext = ZONE_TYPES.get(z.get("type") or "", (0.0, 0.0))
+        base = float(z.get("hold_s", base) or 0.0)
+        ext = float(z.get("hold_max_s", ext) or 0.0)
+        return max(base, ext) if z["id"] in self.extended_zones else base
 
     # ------------------------------------------------------------------ pipeline
     def project(self, radar_id: str, targets: list[dict], gate_coverage: bool = True,
@@ -264,11 +359,40 @@ class Tracker:
                 fused.append(Detection(d.x, d.y, list(d.sources), d.weight, d.speed, d.sigma))
         return fused
 
+    def _spawn(self, d: Detection, now: float, present_rooms: set[str]) -> Track:
+        """A track for an unmatched detection: a lost person picked up again nearby (handover), or a new track."""
+        cov = [d.sigma ** 2, 0.0, 0.0, 4.0]
+        self._lost = [t for t in self._lost if now - t.lost_at <= self.s.handover_s]
+        best, best_d = None, self.s.handover_ft
+        for t in self._lost:
+            dist = math.hypot(d.x - t.x, d.y - t.y)
+            if dist <= best_d:
+                best, best_d = t, dist
+        if best is not None:
+            self._lost.remove(best)
+            return replace(best, x=d.x, y=d.y, vx=0.0, vy=0.0, hits=1, last_seen=now, sources=d.sources, px=cov,
+                           py=list(cov), announced=False, held=None, resumed=best.resumed + 1, approached={},
+                           zones=list(best.zones), zone_since=dict(best.zone_since))
+        t = Track(next(self._ids), d.x, d.y, last_seen=now, created=now, sources=d.sources, px=cov, py=list(cov))
+        t.origin = "door" if self.near_doorway(d.x, d.y) else "spawn"
+        if any(vid in self.vacuums_out and math.hypot(d.x - p[0], d.y - p[1]) <= self.s.dock_ft
+               for vid, p in self.docks.items()):
+            t.kind = VACUUM
+        elif self.s.pet_filter and t.origin == "spawn":
+            room = self.room_at(d.x, d.y)
+            if room and room in self.closed_rooms() and room not in present_rooms \
+                    and now - self._room_seen.get(room, self._t0 or now) >= self.s.pet_quiet_s:
+                t.kind = PET
+        return t
+
     def update(self, now: float, raw: dict[str, list[dict]], present_rooms: set[str] | None = None) -> list[Track]:
         """raw: {radar_id: [targets...]}.  present_rooms: rooms whose presence/PIR sensors are on (keeps still people)."""
         dt = max(1e-3, now - self._t) if self._t else 0.1
         self._t = now
+        if self._t0 is None:
+            self._t0 = now
         self.events = []
+        present_rooms = present_rooms or set()
         dets = []
         for rid, targets in raw.items():
             if rid in self.radars:
@@ -315,33 +439,50 @@ class Tracker:
             t.hits += 1
             t.last_seen = now
             t.sources = d.sources
+            t.held = None
+            t.observe()
 
         for j, d in enumerate(dets):
             if j not in used_d:
-                self.tracks.append(Track(next(self._ids), d.x, d.y, last_seen=now, created=now, sources=d.sources,
-                                         px=[d.sigma ** 2, 0.0, 0.0, 4.0], py=[d.sigma ** 2, 0.0, 0.0, 4.0]))
+                t = self._spawn(d, now, present_rooms)
+                t.observe()
+                self.tracks.append(t)
 
-        # coast / expire
-        present_rooms = present_rooms or set()
-        zone_hold = {z["id"]: float(z.get("hold_s") or 0) for z in self.zones}
+        # coast / expire; a lost person is kept for handover_s in case they are picked up again nearby
+        zones = {z["id"]: z for z in self.zones}
         keep = []
         for i, t in enumerate(self.tracks):
             if i not in used_t and t.last_seen != now:
                 t.vx *= 0.5           # a person who vanished from radar has most likely stopped
                 t.vy *= 0.5
             age = now - t.last_seen
-            limit = s.coast_s
-            if t.confirmed and t.room in present_rooms:
-                limit = max(limit, s.hold_s)
-            if t.confirmed:
-                limit = max([limit] + [zone_hold.get(z, 0.0) for z in t.zones])
-            if not t.confirmed and age > 0.6:
-                continue
+            if not t.confirmed:
+                limit, t.held = 0.6, None
+            else:
+                limit = max(s.coast_s, s.hold_s) if t.room in present_rooms else s.coast_s
+                held_by, zone_limit = None, 0.0
+                for zid in t.zones:
+                    h = self.zone_hold(zones[zid]) if zid in zones else 0.0
+                    if h > zone_limit:
+                        held_by, zone_limit = zid, h
+                t.held = held_by if limit < age <= zone_limit else None
+                limit = max(limit, zone_limit)
             if age <= limit:
                 keep.append(t)
-            elif t.confirmed:
+                continue
+            if not t.confirmed and not t.resumed:
+                continue
+            t.lost_at = t.lost_at if not t.confirmed and t.resumed else now
+            self._lost.append(t)
+            if t.counted:
                 self.events.append({"type": "lost", "track": t.id, "room": t.room, "zones": list(t.zones), "name": t.name})
         self.tracks = keep
+
+        # vacuums back on their dock: any "vacuum" track still roaming elsewhere was a person after all
+        if not self.vacuums_out:
+            for t in self.tracks:
+                if t.kind == VACUUM and not any(math.hypot(t.x - p[0], t.y - p[1]) <= s.dock_ft for p in self.docks.values()):
+                    t.kind, t.announced = PERSON, False
 
         for t in self.tracks:
             new = self.room_at(t.x, t.y)
@@ -349,28 +490,67 @@ class Tracker:
             # keep the current room while the track is still within room_hold_ft of it
             if not (t.room and new != t.room and self._near_room(t.x, t.y, t.room, s.room_hold_ft)):
                 t.room = new or t.room
-            if t.confirmed and old and t.room != old:
+            zs = self.zones_at(t.x, t.y)
+            if not t.counted:
+                t.zone_since = {z: t.zone_since.get(z, now) for z in zs}
+                t.zones = zs
+                continue
+            if t.room:
+                self._room_seen[t.room] = now
+            if old and t.room != old and t.announced:
                 self.events.append({"type": "room", "track": t.id, "from": old, "to": t.room,
                                     "via": self.doorway(t.x, t.y, old, t.room), "name": t.name})
-            zs = self.zones_at(t.x, t.y)
-            if t.confirmed and not t.announced:
+            if not t.announced:
                 t.announced = True
-                self.events.append({"type": "new", "track": t.id, "room": t.room, "name": t.name})
+                ev = {"type": "new", "track": t.id, "room": t.room, "name": t.name}
+                if t.resumed:
+                    ev["resumed"] = True
+                self.events.append(ev)
                 for z in t.zones:
                     if z in zs:
                         self.events.append({"type": "zone_enter", "track": t.id, "zone": z, "name": t.name})
             for z in zs:
                 if z not in t.zones:
                     t.zone_since[z] = now
-                    if t.confirmed:
-                        self.events.append({"type": "zone_enter", "track": t.id, "zone": z, "name": t.name})
+                    self.events.append({"type": "zone_enter", "track": t.id, "zone": z, "name": t.name})
             for z in t.zones:
                 if z not in zs:
                     t.zone_since.pop(z, None)
-                    if t.confirmed:
-                        self.events.append({"type": "zone_leave", "track": t.id, "zone": z, "name": t.name})
+                    self.events.append({"type": "zone_leave", "track": t.id, "zone": z, "name": t.name})
             t.zones = zs
+            self._approach(t, now)
         return self.tracks
+
+    def _approach(self, t: Track, now: float) -> None:
+        """Emit an `approach` event when a person is walking toward a doorway and will reach it within approach_s."""
+        s = self.s
+        t.approached = {k: v for k, v in t.approached.items() if now - v < 10.0}
+        sp = math.hypot(t.vx, t.vy)
+        if sp < s.approach_speed_ftps or now - t.last_seen > 0.6:
+            return
+        best = None
+        for o in self.openings:
+            d = segment_distance((t.x, t.y), o["a"], o["b"])
+            if d > s.approach_ft or d < 0.4 or o["id"] in t.approached:
+                continue
+            mx, my = (o["a"][0] + o["b"][0]) / 2 - t.x, (o["a"][1] + o["b"][1]) / 2 - t.y
+            dm = math.hypot(mx, my) or 1e-6
+            cos = (t.vx * mx + t.vy * my) / (sp * dm)
+            if cos < 0.8:
+                continue
+            eta = d / (sp * cos)
+            if eta <= s.approach_s and (best is None or eta < best[1]):
+                best = (o, eta)
+        if best is None:
+            return
+        o, eta = best
+        rooms = self.door_rooms.get(o["id"], [])
+        to = next((r for r in rooms if r != t.room), None)
+        if t.room and t.room not in rooms:
+            return                                    # a doorway that does not lead out of this room
+        t.approached[o["id"]] = now
+        self.events.append({"type": "approach", "track": t.id, "room": t.room, "to": to, "via": o["id"],
+                            "eta": round(eta, 1), "name": t.name})
 
     def occupancy(self, now: float | None = None) -> dict[str, int]:
         """{room_or_zone_id: confirmed people count}. Zones with `min_dwell_s` count a person only after that long."""
@@ -378,7 +558,7 @@ class Tracker:
         dwell = {z["id"]: float(z.get("min_dwell_s") or 0) for z in self.zones}
         counts: dict[str, int] = {}
         for t in self.tracks:
-            if not t.confirmed:
+            if not t.counted:
                 continue
             keys = [t.room] if t.room else []
             keys += [z for z in t.zones if now - t.zone_since.get(z, now) >= dwell.get(z, 0.0)]
@@ -391,9 +571,26 @@ class Tracker:
         now = self._t if now is None else now
         out: dict[str, float] = {}
         for t in self.tracks:
-            if t.confirmed:
+            if t.counted:
                 for z, since in t.zone_since.items():
                     out[z] = max(out.get(z, 0.0), now - since)
+        return out
+
+    def ghost_candidates(self, now: float | None = None) -> list[dict]:
+        """Tracks that look like a reflection rather than a person: appeared mid-room (not through a doorway), outside any
+        typed (seating / bed / ...) zone, and have sat within ghost_spread_ft of one spot for ghost_min_s or more."""
+        now = self._t if now is None else now
+        typed = [z for z in self.zones if z.get("type")]
+        out = []
+        for t in self.tracks:
+            if t.kind == VACUUM or t.origin != "spawn" or now - t.created < self.s.ghost_min_s or t.n < 20:
+                continue
+            if t.spread > self.s.ghost_spread_ft or t.max_disp > 3 * self.s.ghost_spread_ft + 0.5:
+                continue
+            if any(point_in_polygon((t.mx, t.my), z["polygon"]) for z in typed):
+                continue
+            out.append({"track": t.id, "at": [round(t.mx, 2), round(t.my, 2)], "radius": round(max(1.0, 2 * t.spread + 0.6), 2),
+                        "age": round(now - t.created), "room": t.room})
         return out
 
 
@@ -408,6 +605,12 @@ def radars_from_plan(floor: dict) -> list[RadarConfig]:
     return out
 
 
+def docks_from_plan(floor: dict) -> dict[str, tuple[float, float]]:
+    """{vacuum device id: dock point} for vacuum widgets with a `dock`."""
+    return {d["id"]: (float(d["dock"][0]), float(d["dock"][1])) for d in floor.get("devices", []) or []
+            if d.get("kind") == "vacuum" and isinstance(d.get("dock"), (list, tuple)) and len(d["dock"]) == 2}
+
+
 def tracker_from_floor(floor: dict, settings: TrackerSettings | None = None) -> Tracker:
     return Tracker(floor.get("rooms", []) or [], floor.get("zones", []) or [], radars_from_plan(floor), settings,
-                   floor.get("openings", []) or [])
+                   floor.get("openings", []) or [], docks_from_plan(floor))

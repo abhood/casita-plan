@@ -2,7 +2,7 @@ import { LitElement, css, html, nothing, svg, type TemplateResult } from "lit";
 import { ALARM_TYPES, APPLIANCE_TYPES, READING_TYPES } from "./devices";
 import { CATEGORIES, FINISHES, GLASSES, MODELS, drawPath, finishFor, glassFor, modelFor, paramsFor, type FixtureModel } from "./fixtures";
 import { OBJECT_TYPES, objectSize } from "./objects";
-import type { Collection, Floor, Hass } from "./types";
+import type { Collection, Floor, Hass, Pt } from "./types";
 
 /** Fields holding lengths or positions in feet: shown and typed in metres when the plan displays metric. */
 const LENGTH_KEYS = new Set(["at", "a", "b", "label_at", "range", "height", "thickness", "w", "d", "hinge", "swing_to"]);
@@ -15,6 +15,13 @@ type Field =
   | { key: string; label: string; type: "rooms" }
   | { key: string; label: string; type: "point" }
   | { key: string; label: string; type: "entities"; domains?: string[] };
+
+const ZONE_TYPE_HINT: Record<string, string> = {
+  seating: "A person who goes still here stays counted for 10 min (45 min while the hold entity is on).",
+  bed: "A person who goes still here stays counted for 30 min (10 h while the hold entity is on: a sleep-mode helper or bed sensor).",
+  workstation: "A person who goes still here stays counted for 10 min (1 h while the hold entity is on, e.g. the PC).",
+  bath: "A person who goes still here stays counted for 10 min (40 min while the hold entity is on).",
+};
 
 const FIELDS: Record<string, Field[]> = {
   ld2450: [
@@ -75,8 +82,13 @@ const FIELDS: Record<string, Field[]> = {
   zones: [
     { key: "name", label: "Name", type: "text" },
     { key: "kind", label: "Kind", type: "select", options: ["zone", "ignore"] },
+    { key: "type", label: "Type: keeps a person who sits or lies still (the radar loses them)", type: "select",
+      options: ["", "seating", "bed", "workstation", "bath"] },
     { key: "min_dwell_s", label: "Occupied only after staying (s): skips people walking through", type: "number", step: 1 },
-    { key: "hold_s", label: "Stay occupied after they leave (s)", type: "number", step: 1 },
+    { key: "hold_s", label: "Keep a still person this long (s; empty = the type's default)", type: "number", step: 1 },
+    { key: "hold_when", label: "... longer while this is on (TV, PC, sleep mode, bed sensor)", type: "entity",
+      domains: ["media_player", "switch", "binary_sensor", "input_boolean", "light", "fan", "sensor", "device_tracker"] },
+    { key: "hold_max_s", label: "... for this long (s; empty = the type's default)", type: "number", step: 1 },
   ],
   ignore_zone: [
     { key: "name", label: "Name", type: "text" },
@@ -103,7 +115,8 @@ const FIELDS: Record<string, Field[]> = {
     { key: "entity", label: "Vacuum entity", type: "entity", domains: ["vacuum"] },
     { key: "battery", label: "Battery sensor (optional)", type: "entity", domains: ["sensor"] },
     { key: "error", label: "Problem / error entity (optional)", type: "entity", domains: ["binary_sensor", "sensor"] },
-    { key: "at", label: "Dock position (ft)", type: "point" },
+    { key: "at", label: "Widget position (ft)", type: "point" },
+    { key: "dock", label: "Dock position for radar tracking (ft): tracks leaving it while cleaning are not people", type: "point" },
     { key: "size", label: "Scale", type: "number", step: 0.1 },
   ],
   energy: [
@@ -382,12 +395,27 @@ export class CasitaPlanInspector extends LitElement {
         <button @click=${() => this.set("position", undefined)}>Mark as placed</button></div>` : nothing}
       ${this.coll === "lights" || (this.coll === "sensors" && this.item.kind === "camera") ? this.renderLook() : nothing}
       ${this.fieldsFor().map((f) => this.renderField(f))}
+      ${this.coll === "lights" && this.item.fan ? html`<div class="actions">
+        <button @click=${this.addFanIgnore} title="Radars see spinning blades as people: ignore the spot under this fan while it runs">
+          Ignore radar under this fan</button></div>` : nothing}
+      ${this.coll === "zones" && this.item.type ? html`<div class="hint">${ZONE_TYPE_HINT[this.item.type] ?? ""}</div>` : nothing}
       ${this.coll === "openings" && this.item.hinge && this.item.swing_to ? html`<div class="actions">
         <button @click=${this.flipSwing} title="Open the door to the other side of the wall">Flip swing side</button>
         <button @click=${this.flipHinge} title="Move the hinge to the other end">Flip hinge end</button></div>` : nothing}
       ${isRadar ? html`<div class="hint">Entities used: <code>sensor.${(this.item.entity_prefix || this.item.device || this.item.id).replace(/-/g, "_")}_target_1_x</code> … target_3. Set <b>Status</b> to active once the node is online.</div>` : nothing}
       <div class="actions"><button class="danger" @click=${() => this.dispatchEvent(new CustomEvent("item-delete", { detail: { id: this.item.id }, bubbles: true, composed: true }))}>Delete</button></div>`;
   }
+
+  /** A conditional ignore zone (a 12-sided circle under the blades), active only while the fan runs. */
+  private addFanIgnore = (): void => {
+    const it = this.item, zones = (this.floor.zones ??= []);
+    const r = Math.max(1.5, (it.size ?? 4.4) / 2 + 0.4);
+    let id = `${it.id}_fan_ignore`, n = 2;
+    while (zones.some((z) => z.id === id)) id = `${it.id}_fan_ignore_${n++}`;
+    zones.push({ id, kind: "ignore", name: `${it.name ?? it.id} fan`, active_when: it.fan,
+      polygon: Array.from({ length: 12 }, (_, k) => [round(it.at[0] + r * Math.cos((k * Math.PI) / 6)), round(it.at[1] + r * Math.sin((k * Math.PI) / 6))] as Pt) });
+    this.dispatchEvent(new CustomEvent("item-change", { detail: { id }, bubbles: true, composed: true }));
+  };
 
   /** Door: swing to the other side of the wall (mirror swing_to across the wall line). */
   private flipSwing = (): void => {

@@ -43,6 +43,9 @@ const CASES = [
   ["catalogue edit", "catalog&edit=1", "casita-plan-view svg", null],
   ["media popover", "tap=media:living_tv_player", ".pcard", "Pause"],
   ["cover popover", "tap=cover:living_blinds", ".pcard", "Tilt"],
+  ["held, vacuum and pet tracks", "el=casita-plan-card&others", "casita-plan-view svg", "vacuum"],
+  ["zone type inspector", "edit=1&sel=couch", "casita-plan-inspector", "seating"],
+  ["fan ignore shortcut", "edit=1&sel=living_fan", "casita-plan-inspector", "Ignore radar under this fan"],
 ];
 
 const browser = await chromium.launch(process.env.SMOKE_CHANNEL ? { channel: process.env.SMOKE_CHANNEL } : {});

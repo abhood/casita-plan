@@ -1,13 +1,15 @@
 """HA runtime around core.tracking.
 
 Feeds one Tracker per floor from the radars' frame events (esphome.casita_plan_frame: all three targets at once) or,
-as a fallback, from their per-target X/Y/speed entities. Adds presence-sensor holds, conditional ignore zones,
-person naming, transition events, radar health, detection heatmaps, ignore-zone learning and frame recording.
+as a fallback, from their per-target X/Y/speed entities. Adds presence-sensor holds, conditional ignore zones, typed-zone
+hold extensions, vacuum and door state, sticky person identities, transition events, radar health, detection heatmaps,
+ignore-zone learning, ghost suggestions and frame recording.
 """
 from __future__ import annotations
 
 import json
 import logging
+import math
 import time
 from datetime import timedelta
 from pathlib import Path
@@ -21,6 +23,7 @@ from homeassistant.helpers.event import async_call_later, async_track_state_chan
 
 from .const import EVENT_TRANSITION, FRAME_EVENT, PLAN_DIR, SIGNAL_EVENT, SIGNAL_OCCUPANCY, SIGNAL_TRACKS
 from .core.learn import Heatmap, suggest_ignore_zones
+from .core.identity import Identities
 from .core.tracking import Tracker, TrackerSettings, tracker_from_floor
 
 _LOGGER = logging.getLogger(__name__)
@@ -33,6 +36,12 @@ HEATMAP_HALF_LIFE = 6 * 3600
 RECORD_MAX_S = 3600
 PRESENCE_KINDS = ("motion", "occupancy", "presence", "ld2410", "mmwave")
 INACTIVE_STATES = ("off", "unavailable", "unknown", "idle", "closed", "", "0")
+CLOSED_STATES = ("off", "closed", "locked")           # a door contact / cover in one of these is shut
+GHOST_KEEP_S = 3600                                   # ghost suggestions are remembered this long after the track ends
+
+
+def is_active(state: str, want: str | None) -> bool:
+    return state == want if want else state not in INACTIVE_STATES
 
 
 def norm_device(name: str) -> str:
@@ -105,7 +114,12 @@ class PlanEngine:
         self.health: dict[str, RadarHealth] = {}
         self._presence: dict[str, list[str]] = {}      # entity -> rooms
         self._conditional: dict[str, list[tuple[str, str, str | None]]] = {}   # entity -> [(floor, zone, state)]
+        self._hold_when: dict[str, list[tuple[str, str, str | None]]] = {}     # entity -> [(floor, zone, state)]
+        self._vacuums: dict[str, list[tuple[str, str]]] = {}                   # entity -> [(floor, device id)]
+        self._doors: dict[str, list[tuple[str, str]]] = {}                     # entity -> [(floor, opening id)]
         self._people: list[dict] = []
+        self.identities = Identities([])
+        self.ghosts: dict[tuple[str, int], dict] = {}
         self._unsubs: list[CALLBACK_TYPE] = []
         self._listeners: set[Callable[[dict], None]] = set()
         self._pending: CALLBACK_TYPE | None = None
@@ -129,7 +143,7 @@ class PlanEngine:
         settings = TrackerSettings(**{k: v for k, v in (doc.get("tracking") or {}).items() if k in fields})
         self.trackers, self._radar_floor = {}, {}
         self._radar_ents, self._radar_link, self._device_radar = {}, {}, {}
-        self._presence, self._conditional = {}, {}
+        self._presence, self._conditional, self._hold_when, self._vacuums, self._doors = {}, {}, {}, {}, {}
         for i, floor in enumerate(doc.get("floors") or []):
             fid = floor.get("id", f"floor{i}")
             tr = tracker_from_floor(floor, settings)
@@ -149,11 +163,21 @@ class PlanEngine:
             for z in floor.get("zones", []) or []:
                 if z.get("kind") == "ignore" and z.get("active_when"):
                     self._conditional.setdefault(z["active_when"], []).append((fid, z["id"], z.get("active_state")))
+                if z.get("kind", "zone") == "zone" and z.get("hold_when"):
+                    self._hold_when.setdefault(z["hold_when"], []).append((fid, z["id"], z.get("hold_state")))
+            for d in floor.get("devices", []) or []:
+                if d.get("kind") == "vacuum" and d.get("entity") and d["id"] in tr.docks:
+                    self._vacuums.setdefault(d["entity"], []).append((fid, d["id"]))
+            for o in floor.get("openings", []) or []:
+                if o.get("entity") and o["id"] in tr.door_rooms:
+                    self._doors.setdefault(o["entity"], []).append((fid, o["id"]))
         self.health = {k: v for k, v in self.health.items() if k in self._radar_floor}
         self._people = [p for p in doc.get("people") or [] if p.get("entity") and p.get("name")]
+        self.identities = Identities([p["name"] for p in self._people])
 
         watch = [e for tm in self._radar_ents.values() for t in tm.values() for e in t.values()]
         watch += list(self._presence) + list(self._conditional) + [p["entity"] for p in self._people]
+        watch += list(self._hold_when) + list(self._vacuums) + list(self._doors)
         if watch:
             self._unsubs.append(async_track_state_change_event(self.hass, sorted(set(watch)), self._on_state))
         self._unsubs.append(self.hass.bus.async_listen(FRAME_EVENT, self._on_frame))
@@ -194,7 +218,7 @@ class PlanEngine:
         eid = event.data["entity_id"]
         if eid in self._presence:
             self._recompute_presence()
-        if eid in self._conditional:
+        if eid in self._conditional or eid in self._hold_when or eid in self._vacuums or eid in self._doors:
             self._recompute_conditional()
         self._schedule()
 
@@ -245,18 +269,38 @@ class PlanEngine:
             self.present_rooms = rooms
             async_dispatcher_send(self.hass, SIGNAL_OCCUPANCY)
 
+    def _state(self, ent: str) -> str:
+        st = self.hass.states.get(ent)
+        return st.state if st else ""
+
     @callback
     def _recompute_conditional(self) -> None:
+        """Entity-driven tracker context: conditional ignore zones, typed-zone hold extensions, vacuums, doors."""
         inactive: dict[str, set[str]] = {fid: set() for fid in self.trackers}
+        extended: dict[str, set[str]] = {fid: set() for fid in self.trackers}
+        out: dict[str, set[str]] = {fid: set() for fid in self.trackers}
+        doors: dict[str, set[str]] = {fid: set() for fid in self.trackers}
         for ent, zones in self._conditional.items():
-            st = self.hass.states.get(ent)
-            state = st.state if st else ""
+            state = self._state(ent)
             for fid, zid, want in zones:
-                active = (state == want) if want else state not in INACTIVE_STATES
-                if not active:
+                if not is_active(state, want):
                     inactive[fid].add(zid)
+        for ent, zones in self._hold_when.items():
+            state = self._state(ent)
+            for fid, zid, want in zones:
+                if is_active(state, want):
+                    extended[fid].add(zid)
+        for ent, vacs in self._vacuums.items():
+            if self._state(ent) != "docked":           # cleaning, returning, paused, error, unknown: may be roaming
+                for fid, vid in vacs:
+                    out[fid].add(vid)
+        for ent, ops in self._doors.items():
+            if self._state(ent) not in CLOSED_STATES:  # open, or unknown: someone could walk through
+                for fid, oid in ops:
+                    doors[fid].add(oid)
         for fid, tr in self.trackers.items():
-            tr.inactive_zones = inactive[fid]
+            tr.inactive_zones, tr.extended_zones = inactive[fid], extended[fid]
+            tr.vacuums_out, tr.open_doors = out[fid], doors[fid]
 
     # ------------------------------------------------------------------ core
     def read_raw(self, now: float) -> dict[str, list[dict]]:
@@ -314,7 +358,8 @@ class PlanEngine:
             for k, v in tr.dwell(now).items():
                 dwell[k] = max(dwell.get(k, 0.0), v)
             all_events += [{**e, "floor": fid} for e in tr.events]
-        self._name_people()
+        self._identity_events: list[dict] = []
+        self._name_people(now)
         tracks = [{**t.as_dict(now), "floor": fid} for fid, tr in self.trackers.items() for t in tr.tracks]
         if self.recording:
             self.recording["buf"].append({"t": round(now, 3), "raw": raw})
@@ -330,6 +375,7 @@ class PlanEngine:
             "learning": self.learn_status(now) if self.learning else None,
             "recording": self.recording["path"].name if self.recording else None,
         }
+        self._collect_ghosts(now)
         for cb in list(self._listeners):
             try:
                 cb(self.last_payload)
@@ -339,8 +385,9 @@ class PlanEngine:
         for e in all_events:
             self.hass.bus.async_fire(EVENT_TRANSITION, e)
             async_dispatcher_send(self.hass, SIGNAL_EVENT, e)
-        if all_events:
-            self.recent_events = (self.recent_events + [{**e, "ts": round(now, 2)} for e in all_events])[-50:]
+        logged = all_events + self._identity_events
+        if logged:
+            self.recent_events = (self.recent_events + [{**e, "ts": round(now, 2)} for e in logged])[-50:]
         changed = occ != self.occupancy or {k: int(v) for k, v in dwell.items()} != {k: int(v) for k, v in self.dwell.items()}
         self.occupancy, self.dwell = occ, dwell
         if changed:
@@ -359,6 +406,54 @@ class PlanEngine:
                 for d in tr.project(rid, pts, apply_ignore=False):
                     lhm.add(d.x, d.y, now)
 
+    # ------------------------------------------------------------------ ghosts (stationary tracks that never walked in)
+    def _collect_ghosts(self, now: float) -> None:
+        for fid, tr in self.trackers.items():
+            for g in tr.ghost_candidates(now):
+                self.ghosts[(fid, g["track"])] = {**g, "floor": fid, "seen": now}
+        self.ghosts = {k: v for k, v in self.ghosts.items() if now - v["seen"] <= GHOST_KEEP_S}
+
+    def ghost_suggestions(self) -> list[dict]:
+        """Circular ignore-zone suggestions around tracks that sat still in one spot without ever walking in."""
+        out = []
+        for g in self.ghosts.values():
+            cx, cy = g["at"]
+            r = g["radius"]
+            poly = [[round(cx + r * math.cos(a * math.pi / 6), 2), round(cy + r * math.sin(a * math.pi / 6), 2)]
+                    for a in range(12)]
+            out.append({"polygon": poly, "floor": g["floor"], "reason": "stationary", "room": g.get("room"),
+                        "minutes": round(g["age"] / 60)})
+        return out
+
+    # ------------------------------------------------------------------ status (for get_status / assistants)
+    def status(self, now: float | None = None) -> dict:
+        now = now or time.time()
+        floors = {}
+        for fid, tr in self.trackers.items():
+            people = [t for t in tr.tracks if t.counted]
+            floors[fid] = {
+                "rooms": {r: {"name": x.get("name") or r, "people": self.occupancy.get(r, 0),
+                              "occupied": self.occupancy.get(r, 0) > 0 or r in self.present_rooms}
+                          for r, x in tr.rooms.items()},
+                "zones": {z["id"]: {"name": z.get("name") or z["id"], "type": z.get("type"),
+                                    "people": self.occupancy.get(z["id"], 0), "dwell_s": int(self.dwell.get(z["id"], 0))}
+                          for z in tr.zones},
+                "tracks": [{"id": t.id, "name": t.name, "room": t.room, "zones": t.zones, "held": t.held,
+                            "moving": math.hypot(t.vx, t.vy) > 0.5 and now - t.last_seen < 1.0,
+                            "unseen_s": round(now - t.last_seen, 1), "at": [round(t.x, 1), round(t.y, 1)]}
+                           for t in people],
+                "others": [{"kind": t.kind, "room": t.room, "at": [round(t.x, 1), round(t.y, 1)]}
+                           for t in tr.tracks if t.confirmed and not t.counted],
+                "open_doors": sorted(tr.open_doors),
+            }
+        return {
+            "time": time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime(now)),
+            "people_total": sum(1 for t in self.tracks if t.counted),
+            "people": {p.name: p.as_dict() for p in self.identities.people.values()},
+            "floors": floors,
+            "recent": [{**e, "ago_s": round(now - e["ts"])} for e in self.recent_events[-20:]],
+        }
+
     # ------------------------------------------------------------------ people
     def _person_rooms(self, state: str) -> set[str]:
         """Room ids matching a room-presence state (an HA area id or name, or a plan room id or name)."""
@@ -376,23 +471,25 @@ class PlanEngine:
                     out.add(r["id"])
         return out
 
-    def _name_people(self) -> None:
+    def _name_people(self, now: float) -> None:
+        """Sticky identities (core/identity.py): bind a name when the person's room presence makes it unambiguous."""
         if not self._people:
             return
-        tracks = [t for t in self.tracks if t.confirmed]
-        claimed: dict[int, str] = {}
+        presence: dict[str, set[str]] = {}
+        away = []
         for p in self._people:
-            st = self.hass.states.get(p["entity"])
-            rooms = self._person_rooms(st.state if st else "")
-            here = [t for t in tracks if t.room in rooms and t.id not in claimed]
-            named = [t for t in here if t.name == p["name"]]
-            if len(here) == 1:
-                claimed[here[0].id] = p["name"]
-            elif named:
-                claimed[named[0].id] = p["name"]          # several people here: keep the one already labelled
-            self.person_rooms[p["name"]] = next((t.room for t in tracks if claimed.get(t.id) == p["name"]), None)
-        for t in self.tracks:
-            t.name = claimed.get(t.id)
+            state = self._state(p["entity"])
+            if state.strip().lower() in ("not_home", "away"):
+                away.append(p["name"])
+            presence[p["name"]] = self._person_rooms(state)
+        floor_of = {t.id: fid for fid, tr in self.trackers.items() for t in tr.tracks}
+
+        def near(t, room: str, margin: float) -> bool:
+            tr = self.trackers.get(floor_of.get(t.id, ""))
+            return t.room == room or bool(tr and tr.near_room(t.x, t.y, room, margin))
+        people = self.identities.update(now, self.tracks, presence, near, away)
+        self._identity_events = list(self.identities.events)
+        self.person_rooms = {n: p.room for n, p in people.items()}
 
     # ------------------------------------------------------------------ learning ignore zones
     def learn_start(self, duration_s: float) -> dict:

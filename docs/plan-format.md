@@ -206,7 +206,11 @@ Other kinds, `contact` and `other`, are drawn but take no part in tracking.
   name: Couch
   polygon: [[22, 24], [36, 24], [36, 27.5], [22, 27.5]]
   min_dwell_s: 5                 # optional: only count someone after they stay this long
-  hold_s: 600                    # optional: keep a person who sat here for up to this long after the radar loses them
+  type: seating                  # optional: seating | bed | workstation | bath (keeps a still person counted)
+  hold_when: media_player.living_tv   # optional: hold longer while this entity is on...
+  hold_state: playing            # ...or in exactly this state
+  hold_s: 600                    # optional: how long to keep a person the radar lost here (default: from type)
+  hold_max_s: 2700               # optional: ...and while hold_when is on (default: from type)
 
 - id: living_fan_ignore
   kind: ignore
@@ -216,6 +220,19 @@ Other kinds, `contact` and `other`, are drawn but take no part in tracking.
 ```
 
 Zones can overlap rooms and each other. Ignore zones apply to every radar on their floor.
+
+A zone's `type` says what people do there, so a person the radar loses (because they sat or lay still) stays counted:
+
+| `type` | Held | Held while `hold_when` is on | Typical `hold_when` |
+|---|---|---|---|
+| `seating` | 10 min | 45 min | the TV (`media_player`), a reading lamp |
+| `bed` | 30 min | 10 h | a sleep-mode helper, a bed occupancy sensor |
+| `workstation` | 10 min | 1 h | the PC (a switch, or a `device_tracker` / ping sensor) |
+| `bath` | 10 min | 40 min | the bathroom fan |
+
+`hold_s` and `hold_max_s` override the type's numbers; a zone with only `hold_s` and no `type` works as before. The hold
+only applies to a track that was *inside* the zone when the radar lost it: someone who gets up and walks away is still
+seen walking away. Typed zones are never suggested as ghost ignore zones.
 
 ## labels
 
@@ -235,7 +252,7 @@ its detail card; `navigate: /dashboard-path` opens a dashboard instead.
 |---|---|
 | `thermostat` | `entity` (climate), `variant`: `simple` · `full` · `minisplit` (a wall unit; wall to the north) · `hot_tub` |
 | `thermostat` + `variant: hot_tub` | `entity` (climate), and optionally `heating`, `status` (text sensor), `soak` (input_datetime), `cancel` (script), `jets`, `lights` |
-| `vacuum` | `entity` (vacuum), optionally `battery`, `error`; `at` is the dock |
+| `vacuum` | `entity` (vacuum), optionally `battery`, `error`; `at` places the widget. `dock: [x, y]`: while the vacuum is not `docked`, a radar track that appears within `dock_ft` of this point is the vacuum: it is followed (so it cannot steal a person's track) but never counted |
 | `energy` | `power` (W), optionally `energy` (today), `cost`, `period` (rate period sensor), `circuits` (a list of power sensors; the busiest are listed), `max_power`, `top` |
 | `car` | `lock`, `level` (fuel or battery %), optionally `range`, `charging`, `tracker` (shows *Away*), `footprint: [length, width]` |
 | `appliance` | `type`: washer · dryer · dishwasher · range · oven · microwave · printer · fridge · water_heater · air_purifier · humidifier · dehumidifier · coffee · ev_charger · pool_pump · freezer · sump_pump · lawn_mower · generic. `running` (binary_sensor, a state sensor, or a power sensor with `min_power`), optionally `progress`, `remaining`, `error`, `warning`, `label` |

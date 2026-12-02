@@ -20,6 +20,8 @@ export interface Sensor {
 export interface Zone {
   id: string; kind: "zone" | "ignore"; name?: string; polygon: Pt[]; managed_by?: string;
   hold_s?: number; min_dwell_s?: number; active_when?: string; active_state?: string;
+  /** still-person hold: seating | bed | workstation | bath (see ZONE_TYPES in planlib/tracking.py) */
+  type?: "seating" | "bed" | "workstation" | "bath"; hold_max_s?: number; hold_when?: string; hold_state?: string;
 }
 export interface Label { id: string; text: string; at: Pt; size?: number; managed_by?: string }
 /** Live widgets: thermostats, vacuums, energy panels, cars, appliance status badges (see devices.ts). */
@@ -29,6 +31,7 @@ export interface Device {
   navigate?: string;                                                                   // tap opens this dashboard path instead of more-info
   heating?: string; status?: string; soak?: string; cancel?: string; jets?: string; lights?: string;   // hot tub
   battery?: string; error?: string; warning?: string;                                  // vacuum / appliance alerts
+  dock?: Pt;                                                                           // vacuum: where it docks (radar)
   type?: string; running?: string; progress?: string; remaining?: string;              // appliance
   label?: string;                                                                      // printer: text on the lid when idle
   min_power?: number;                                                                  // appliance: running = power sensor >= this many W
@@ -55,7 +58,7 @@ export interface PlanDoc {
   background?: { image: string; extent: [number, number, number, number] };
   unplaced?: { lights?: string[] };
   display_units?: "ft" | "m";
-  tracking?: Record<string, number | string>;
+  tracking?: Record<string, number | string | boolean>;
   people?: Person[];
   [k: string]: unknown;
 }
@@ -68,6 +71,7 @@ export const COLLECTIONS: Collection[] = ["rooms", "walls", "openings", "lights"
 export interface Track {
   id: number; x: number; y: number; vx: number; vy: number; room?: string | null; zones: string[];
   confirmed: boolean; sources: string[]; age: number; stale: number; name?: string; floor?: string;
+  kind?: "vacuum" | "pet"; held?: string;
 }
 export interface RawPoint { sensor: string; n: number; x: number; y: number; speed: number }
 export interface RadarHealth { source: "frames" | "entities" | "none"; age: number | null; rate: number; targets: number; link: string | null }

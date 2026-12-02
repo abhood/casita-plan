@@ -144,6 +144,20 @@ default size; set width, depth, rotation and colour in the inspector.
 
 To see the whole library at once, open the dev harness with `?catalog` ([development.md](development.md)).
 
+### Zones for still people, vacuums and fans
+
+- **Zone type.** Select a zone and set **Type** (seating, bed, workstation, bath) to keep a person who goes still
+  there counted, and **... longer while this is on** to a TV, PC or sleep-mode entity. The inspector shows how long
+  each type holds. See [tracking.md](tracking.md#still-people).
+- **Vacuum dock.** Select the vacuum widget and set **Dock position** so the robot is not counted as a person.
+- **Fan shortcut.** Select a ceiling fan and press **Ignore radar under this fan**: it adds an ignore zone under the
+  blades that is only active while the fan runs.
+- **Still-track suggestions.** Radar tools → Learn ignore zones → **Suggest from still tracks** proposes ignore zones
+  over spots where a "person" appeared mid-room and has not moved for 15 minutes.
+
+On the plan, a person held by a zone has a dashed ring; vacuums and pets are small grey discs labelled with what they
+are, and are left out of the people count.
+
 ### Keyboard
 
 | Keys | Action |

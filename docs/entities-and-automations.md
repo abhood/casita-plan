@@ -13,8 +13,8 @@ All entities belong to one device, **Casita Plan**. Entity ids are fixed, built 
 | `sensor.plan_<zone>_people` | every zone | confirmed tracks in the zone | |
 | `sensor.plan_<zone>_dwell` | every zone | seconds the longest-present person has been in it (0 when empty) | |
 | `sensor.plan_house_people` | always | all confirmed tracks | |
-| `sensor.plan_<person>_room` | every entry under `people:` | room id of the track carrying that name, or unknown | |
-| `event.plan_<room>_movement` | every radar-covered room | fires `enter` / `leave` | `from` / `to`, `via` (door or opening), `person`, `track` |
+| `sensor.plan_<person>_room` | every entry under `people:` | room id of the track carrying that name, or unknown | `tracking` (tracked / unknown / away), `zones`, `track`, `presence_rooms` |
+| `event.plan_<room>_movement` | every radar-covered room | fires `enter` / `leave`, and `approach` a moment before someone walks in | `from` / `to`, `via` (door or opening), `eta` (approach), `person`, `track` |
 | `event.plan_<zone>_movement` | every zone | fires `enter` / `leave` | `person`, `track` |
 
 - Rooms only covered by presence sensors get an `occupied` entity but no `people` count or movement events, because a
@@ -22,7 +22,9 @@ All entities belong to one device, **Casita Plan**. Entity ids are fixed, built 
 - Adding, removing or renaming a room, zone, person or sensor coverage reloads the integration, so the entities follow
   the plan.
 - A track counts once it is **confirmed** (seen in at least two updates). One-off ghost points never reach the
-  entities.
+  entities. Vacuums (with a `dock`) and pets (with `pet_filter`) are tracked but never counted.
+- A person who sits or lies still in a zone with a `type` (seating, bed, workstation, bath) stays counted after the
+  radar loses them; see [tracking.md](tracking.md#still-people).
 
 ## The transition event
 
@@ -32,7 +34,7 @@ Every room change, zone enter / leave, new track and lost track is also fired on
 ```yaml
 event_type: casita_plan_transition
 data:
-  type: room            # new | room | zone_enter | zone_leave | lost
+  type: room            # new | room | zone_enter | zone_leave | lost | approach
   track: 3
   from: hall
   to: master_bedroom
@@ -87,6 +89,11 @@ Ideas:
   desk" turns on the desk lamp; "someone at the bathroom door at night" turns on the night light.
 - **Direction:** entering the bedroom through the hall door at night turns on a dim light; leaving through it turns
   the room off at once.
+- **Ahead of time:** the hallway's `approach` event turns its night light on a second or two before someone walks in
+  (example in [tracking.md](tracking.md#approach-events)).
+- **Everyone in bed:** use a deterministic automation, not an assistant: when the bed zones' `occupied` entities are
+  on and `sensor.plan_house_people` equals the number of people in them for 10 minutes after 23:00, turn off the
+  living room.
 - **Fast lights-off:** when a room's people count drops to 0 at the same moment a neighbouring room's count goes up,
   the person walked out, so the lights can go off at once instead of waiting for a timeout. The blueprint below does
   this.
@@ -105,6 +112,11 @@ Assistant's MCP server, can read and edit the plan:
 | `casita_plan.upsert` | add items, or merge fields into items with the same id (`null` removes a field); validated and saved as one revision | `revision`, `changes` |
 | `casita_plan.remove` | remove items by id | `revision`, `removed` |
 | `casita_plan.validate` | check a whole plan, or upserts against the current plan, without saving | `valid`, `errors` |
+| `casita_plan.get_status` | who is where right now | `people_total`; `people` (per name: `state`, `room`, `zones`); per floor `rooms` (people, occupied), `zones` (type, people, dwell), `tracks` (room, zones, `held`, moving, seconds unseen), `others` (vacuums, pets), `open_doors`; `recent` (the last 20 transitions with `ago_s`) |
+
+`get_status` is meant for questions ("is anyone still downstairs?", "where is Alex?") asked through Assist or an MCP
+client. Make the decisions that run every night (lights off when everyone is in bed) ordinary automations on the
+occupancy entities: they are predictable and they work when the assistant is not running.
 
 `upsert` and `remove` take an optional `base_revision` and refuse the change if the plan moved on. `managed_by`
 tags the items (the editor then shows who added them).

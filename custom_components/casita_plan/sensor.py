@@ -55,7 +55,7 @@ class PeopleSensor(_Base):
     @property
     def native_value(self) -> int:
         if self._t["kind"] == "house":
-            return sum(1 for t in self._eng.tracks if t.confirmed)
+            return sum(1 for t in self._eng.tracks if t.counted)
         return self._eng.occupancy.get(self._t["key"], 0)
 
 
@@ -80,7 +80,7 @@ class DwellSensor(_Base):
 
 
 class PersonRoomSensor(_Base):
-    """The room a named person's radar track is in (from the plan's `people:` list)."""
+    """The room a named person's radar track is in (from the plan's `people:` list); unknown while no track is bound."""
     _attr_icon = "mdi:account-search"
 
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry, p: dict):
@@ -94,3 +94,10 @@ class PersonRoomSensor(_Base):
     @property
     def native_value(self) -> str | None:
         return self._eng.person_rooms.get(self._p["name"])
+
+    @property
+    def extra_state_attributes(self):
+        p = self._eng.identities.people.get(self._p["name"])
+        if not p:
+            return None
+        return {"tracking": p.state, "zones": p.zones, "track": p.track, "presence_rooms": p.presence}

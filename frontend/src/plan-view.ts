@@ -638,7 +638,7 @@ export class CasitaPlanView extends LitElement {
 
   private occupiedRooms(): Set<string> {
     const out = new Set<string>(this.tracks.present_rooms ?? []);
-    for (const t of this.tracks.tracks) if (t.confirmed && t.room) out.add(t.room);
+    for (const t of this.tracks.tracks) if (t.confirmed && !t.kind && t.room) out.add(t.room);
     return out;
   }
 
@@ -704,7 +704,7 @@ export class CasitaPlanView extends LitElement {
   }
 
   private renderZone(z: Zone, selected: boolean): SVGTemplateResult {
-    const occ = this.tracks.tracks.some((t) => t.confirmed && t.zones.includes(z.id));
+    const occ = this.tracks.tracks.some((t) => t.confirmed && !t.kind && t.zones.includes(z.id));
     const c = centroid(z.polygon);
     return svg`<g class="zone ${z.kind} ${occ ? "occupied" : ""} ${selected ? "sel" : ""}" data-id=${this.editing ? z.id : nothing} data-coll="zones">
       <polygon points=${pts(z.polygon)}></polygon>
@@ -1107,11 +1107,21 @@ export class CasitaPlanView extends LitElement {
       ${tracks.map((t) => {
         const c = TRACK_COLORS[t.id % TRACK_COLORS.length];
         const sp = Math.hypot(t.vx, t.vy);
-        return svg`<g class="track ${t.confirmed ? "" : "tentative"}" style=${`transform:translate(${t.x}px,${t.y}px)`}>
+        if (t.kind) {
+          // a vacuum or a pet: tracked so it cannot steal a person's track, but not counted
+          return svg`<g class="track other" style=${`transform:translate(${t.x}px,${t.y}px)`}>
+            <circle r="0.5" fill="#64748b" stroke="#cbd5e1" stroke-width="0.08"></circle>
+            ${t.kind === "vacuum" ? svg`<circle r="0.22" fill="none" stroke="#e2e8f0" stroke-width="0.08"></circle>`
+              : svg`<g fill="#e2e8f0"><circle cx="0" cy="0.12" r="0.16"></circle><circle cx="-0.2" cy="-0.12" r="0.08"></circle>
+                <circle cx="0" cy="-0.2" r="0.08"></circle><circle cx="0.2" cy="-0.12" r="0.08"></circle></g>`}
+            <text class="tname other" y="-0.8">${t.kind}</text></g>`;
+        }
+        return svg`<g class="track ${t.confirmed ? "" : "tentative"} ${t.held ? "held" : ""}" style=${`transform:translate(${t.x}px,${t.y}px)`}>
           <circle r="1.1" fill=${c} opacity="0.18"></circle>
           <circle r="0.62" fill=${t.confirmed ? c : "none"} stroke="#fff" stroke-width="0.1"
             stroke-dasharray=${t.confirmed ? nothing : "0.2 0.15"}></circle>
           ${sp > 0.4 ? svg`<path d=${`M0,0L${(t.vx / sp) * 1.2},${(t.vy / sp) * 1.2}`} stroke="#fff" stroke-width="0.1" stroke-linecap="round"></path>` : nothing}
+          ${t.held ? svg`<circle r="0.95" fill="none" stroke=${c} stroke-width="0.07" stroke-dasharray="0.25 0.18"></circle>` : nothing}
           ${t.name ? svg`<text class="tname" y="-1.05">${t.name}</text>` : nothing}
         </g>`;
       })}
@@ -1308,6 +1318,8 @@ export class CasitaPlanView extends LitElement {
     .measure path { stroke: #ffe082; stroke-width: 0.06; stroke-dasharray: 0.25 0.12; }
     .measure circle { fill: #ffe082; }
     .tname { fill: #fff; font: 600 0.55px sans-serif; text-anchor: middle; paint-order: stroke; stroke: #141820; stroke-width: 0.14px; }
+    .tname.other { fill: #cbd5e1; font-size: 0.4px; font-weight: 500; }
+    .track.held { opacity: 0.8; }
     .otext { fill: #c9d1db; font: 500 0.7px sans-serif; text-anchor: middle; dominant-baseline: middle; }
     .object.sel > * { filter: drop-shadow(0 0 0.12px #42a5f5); }
     .object.sel rect, .object.sel polygon, .object.sel ellipse { stroke: #42a5f5; }

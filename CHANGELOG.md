@@ -33,6 +33,23 @@ All notable changes are listed here. Versions follow [Semantic Versioning](https
 - Card: `floor` and `background` options.
 - Panel and card follow the Home Assistant language; Spanish and German translations of the main UI.
 
+### Occupancy and identity
+
+- Track handover: a person lost by the radar and picked up again nearby within 10 s keeps their track id, name and
+  zone timers.
+- Zone types (`seating`, `bed`, `workstation`, `bath`) keep a still person counted (10 min to 30 min), longer while the
+  zone's `hold_when` entity is on (TV playing, sleep mode, PC on). Held people are drawn with a dashed ring.
+- Robot vacuums: give the vacuum widget a `dock`, and the robot is tracked but never counted. Optional pet filter for
+  rooms closed with sensored doors.
+- Sticky names: a name is bound when the person's room presence is unambiguous and stays with the track as they move,
+  even without the phone; dropped to `unknown` when named people cross or the phone moves elsewhere. The person sensor
+  gains `tracking`, `zones`, `track` and `presence_rooms` attributes.
+- `approach` events on room movement entities a moment before someone walks through a doorway.
+- `casita_plan.get_status` service: who is where, held tracks, vacuums and pets, open doors, recent transitions.
+- Ignore-zone suggestions from still tracks that never walked in; a one-click ignore zone under a ceiling fan.
+- New tracking settings: `handover_s`, `handover_ft`, `dock_ft`, `pet_filter`, `pet_quiet_s`, `approach_ft`,
+  `approach_s`, `approach_speed_ftps`, `ghost_min_s`, `ghost_spread_ft` (most also in Settings → Tracking).
+
 ### Design library
 
 - Lights: track lights, LED panels, crystal flush mounts, skylights, LED rings, sputnik, cage, lantern, drum, linear

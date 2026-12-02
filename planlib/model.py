@@ -13,6 +13,7 @@ from typing import Any
 import yaml
 
 from .geometry import polygon_area
+from .tracking import ZONE_TYPES
 
 SCHEMA_VERSION = 1
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9_\-]*$")
@@ -94,8 +95,13 @@ def _validate_item(coll: str, it: dict) -> list[str]:
             for k in ("hold_s", "min_dwell_s"):
                 if k in it and (not isinstance(it[k], (int, float)) or it[k] < 0):
                     e.append(f"{k} must be a number >= 0")
-            if "active_when" in it and not (isinstance(it["active_when"], str) and "." in it["active_when"]):
-                e.append("active_when must be an entity id")
+            for k in ("active_when", "hold_when"):
+                if k in it and not (isinstance(it[k], str) and "." in it[k]):
+                    e.append(f"{k} must be an entity id")
+            if "hold_max_s" in it and (not isinstance(it["hold_max_s"], (int, float)) or it["hold_max_s"] < 0):
+                e.append("hold_max_s must be a number >= 0")
+            if it.get("type") is not None and it["type"] not in ZONE_TYPES:
+                e.append(f"type must be one of {sorted(ZONE_TYPES)}")
     elif coll == "walls":
         if not (_num_pair(it.get("a")) and _num_pair(it.get("b"))):
             e.append("needs a and b points")
@@ -116,6 +122,8 @@ def _validate_item(coll: str, it: dict) -> list[str]:
             e.append(f"kind must be one of {sorted(DEVICE_KINDS)}")
         if not _num_pair(it.get("at")):
             e.append("needs at [x, y]")
+        if it.get("kind") == "vacuum" and "dock" in it and not _num_pair(it["dock"]):
+            e.append("dock must be an [x, y] point")
         if "circuits" in it and not (isinstance(it["circuits"], list) and all(isinstance(c, str) for c in it["circuits"])):
             e.append("circuits must be a list of entity ids")
     elif coll == "sensors":

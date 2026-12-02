@@ -500,7 +500,8 @@ floors:
     name: Couch
     polygon: [[22.0, 24.0], [36.0, 24.0], [36.0, 27.5], [22.0, 27.5]]
     min_dwell_s: 5
-    hold_s: 20
+    type: seating
+    hold_when: media_player.living_tv
     managed_by: script:demo
   - id: dining_table
     kind: zone
@@ -535,6 +536,7 @@ floors:
     entity: vacuum.robot
     battery: sensor.robot_battery
     error: binary_sensor.robot_problem
+    dock: [42.5, 13.5]
     managed_by: script:demo
   - id: washer
     kind: appliance

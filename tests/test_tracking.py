@@ -67,12 +67,12 @@ def test_track_expires_without_presence_but_holds_with_it():
 
 
 def test_zone_hold_keeps_a_still_person():
-    tr = tracker()           # the demo couch zone has hold_s: 20
+    tr = tracker()           # the demo couch zone is type: seating (held 10 min)
     for k in range(4):
         tr.update(0.2 * (k + 1), {"radar_living": [seen_by(tr, "radar_living", 28, 26)]})
-    tr.update(10.0, {"radar_living": []})
-    assert len(tr.tracks) == 1 and "couch" in tr.tracks[0].zones
-    tr.update(25.0, {"radar_living": []})
+    tr.update(300.0, {"radar_living": []})
+    assert len(tr.tracks) == 1 and "couch" in tr.tracks[0].zones and tr.tracks[0].held == "couch"
+    tr.update(700.0, {"radar_living": []})
     assert tr.tracks == []
 
 

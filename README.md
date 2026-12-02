@@ -24,8 +24,12 @@ real `occupied` and `people` entities you can use in automations.
   where you are); coverage analysis per room; a detection heatmap; learned and conditional ignore zones; radar health;
   frame recording with offline replay.
 - **Entities for automations.** `binary_sensor.plan_<room>_occupied`, `sensor.plan_<room>_people`, the same for every
-  zone you draw, zone dwell time, `sensor.plan_<person>_room`, `event.plan_<room>_movement` (enter / leave, and through
-  which door), and `sensor.plan_house_people`. Services let scripts and AI assistants read and edit the plan.
+  zone you draw, zone dwell time, `sensor.plan_<person>_room`, `event.plan_<room>_movement` (enter / leave, through
+  which door, and `approach` a moment before someone walks in), and `sensor.plan_house_people`. Services let scripts
+  and AI assistants read and edit the plan and ask who is where.
+- **Smarter occupancy.** Seating, bed, desk and bath zones keep people who sit or lie still; tracks are handed over
+  across short dropouts; robot vacuums (and, behind closed doors, pets) are followed but not counted; names stick to
+  people as they move.
 - **Hardware you can build.** An ESPHome package for the radar node, and a printable, support-free enclosure with a
   snap-in base and a wall bracket that clicks round in 15° steps.
 - **Scriptable.** The plan is plain YAML. `planlib`, a small Python library, can generate or update it without
@@ -101,8 +105,9 @@ Version 0.1 runs every day in the author's house, with LD2450 radar nodes on Hom
 edges.
 Issues and pull requests are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md).
 
-Limits worth knowing: one floor; people are counted, not identified; and the LD2450 loses people who sit very still
-(PIR and presence sensors cover that; see [tracking](docs/tracking.md)).
+Limits worth knowing: one floor; names need a room-presence source (Bermuda and a phone, watch or tag) and drop to
+"unknown" when people cross paths; and the LD2450 loses people who sit very still (seating and bed zones, PIR and
+presence sensors cover that; see [tracking](docs/tracking.md)).
 
 ## License
 

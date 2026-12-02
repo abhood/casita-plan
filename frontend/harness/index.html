@@ -42,10 +42,14 @@ const tracksMsg = () => ({ts: Date.now()/1000, present_rooms: ["bathroom"], raw:
   health: {radar_living:{source:"frames",age:0.1,rate:9.8,targets:1,link:"on"}, radar_dining:{source:"entities",age:0.4,rate:4.1,targets:1,link:"on"},
     radar_master_bedroom:{source:"none",age:null,rate:0,targets:0,link:null}}, learning: qs.has("learn") ? {active:true,remaining:420,points:57} : null,
   tracks: [{id:1,x:33+Math.sin(t)*4,y:28.5,vx:Math.cos(t)*2,vy:0,room:"living",zones:[],confirmed:true,sources:["radar_living"],age:5,stale:0,name:"Alex"},
-           {id:2,x:24,y:7.5,vx:0,vy:0,room:"dining",zones:["dining_table"],confirmed:true,sources:["radar_dining"],age:5,stale:0}]});
+           {id:2,x:24,y:7.5,vx:0,vy:0,room:"dining",zones:["dining_table"],confirmed:true,sources:["radar_dining"],age:5,stale:0},
+           ...(qs.has("others") ? [{id:3,x:29,y:26,vx:0,vy:0,room:"living",zones:["couch"],confirmed:true,sources:[],age:400,stale:240,held:"couch"},
+             {id:4,x:40-Math.sin(t)*3,y:14,vx:-1,vy:0,room:"living",zones:[],confirmed:true,sources:["radar_living"],age:60,stale:0,kind:"vacuum"},
+             {id:5,x:6,y:26,vx:0,vy:0,room:"master_bedroom",zones:[],confirmed:true,sources:[],age:60,stale:0,kind:"pet"}] : [])]});
 const hass = { states, user:{is_admin:true}, language: qs.get("lang") || "en", locale: {language: qs.get("lang") || "en"}, config:{unit_system:{temperature:"°F"}},
   callWS: async (m) => {
     if (m.type==="casita_plan/plan/get") return {plan, can_edit:true};
+    if (m.type==="casita_plan/ghosts") return {suggestions:[{polygon:[[44,30],[45.5,30],[45.5,31.5],[44,31.5]],floor:plan.floors[0].id,minutes:42}]};
     if (m.type==="auth/sign_path") return {path:"base.svg"};
     if (m.type==="casita_plan/radars/discover") return {radars:[
       {prefix:"radar_living",device:"radar-living",name:"Living radar",manufacturer:"Espressif",model:"XIAO ESP32-C6",in_plan:"radar_living",frames:true,available:true},

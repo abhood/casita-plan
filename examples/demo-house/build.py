@@ -103,8 +103,10 @@ def build() -> Plan:
              model="doorbell")
 
     # ---------------------------------------------------------------- zones -> HA entities; ignore zones drop ghosts
-    # min_dwell_s: only "occupied" after someone stays (not when they walk past); hold_s: stays on briefly after they get up
-    p.zone("couch", [(22, 24), (36, 24), (36, 27.5), (22, 27.5)], name="Couch", min_dwell_s=5, hold_s=20)
+    # min_dwell_s: only "occupied" after someone stays (not when they walk past).
+    # type: seating keeps a person who sits so still the radar loses them (10 min; 45 min while the TV is on)
+    p.zone("couch", [(22, 24), (36, 24), (36, 27.5), (22, 27.5)], name="Couch", min_dwell_s=5, type="seating",
+           hold_when="media_player.living_tv")
     p.zone("dining_table", [(20.5, 4.5), (27.5, 4.5), (27.5, 10.5), (20.5, 10.5)], name="Dining Table", min_dwell_s=10)
     # a conditional ignore zone: the ceiling fan's blades only fool the radar while the fan is spinning
     p.zone("living_fan_ignore", [(27, 21), (31, 21), (31, 25), (27, 25)], kind="ignore", name="Living fan",
@@ -136,8 +138,9 @@ def build() -> Plan:
 
     # ---------------------------------------------------------------- device widgets
     p.device("thermostat", "thermostat", (16, 9.5), entity="climate.thermostat", name="Thermostat", variant="simple", size=2)
+    # dock: tracks that leave the dock while the vacuum is out are the vacuum, not a person
     p.device("vacuum", "vacuum", (42, 12.5), entity="vacuum.robot", battery="sensor.robot_battery",
-             error="binary_sensor.robot_problem")
+             error="binary_sensor.robot_problem", dock=(42.5, 13.5))
     p.device("washer", "appliance", (2.5, 20), type="washer", name="Washer", running="binary_sensor.washer_running",
              progress="sensor.washer_progress", remaining="sensor.washer_remaining")
     p.device("living_tv_player", "media", (35.2, 21.2), entity="media_player.living_tv", name="TV", media_type="tv", size=1.5)

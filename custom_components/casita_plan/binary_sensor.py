@@ -44,7 +44,7 @@ class OccupiedSensor(BinarySensorEntity):
         eng = self.hass.data[DOMAIN]["engine"]
         attrs = {"people": eng.occupancy.get(self._t["key"], 0), "radar_covered": self._t["radar"],
                  "presence_sensor_on": self._t["key"] in eng.present_rooms, "floor": self._t.get("floor")}
-        names = sorted({t.name for t in eng.tracks if t.name and t.confirmed
+        names = sorted({t.name for t in eng.tracks if t.name and t.counted
                         and (t.room == self._t["key"] or self._t["key"] in t.zones)})
         if names:
             attrs["names"] = names

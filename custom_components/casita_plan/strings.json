@@ -25,6 +25,10 @@
         }
       }
     },
+    "get_status": {
+      "name": "Get status",
+      "description": "Return who is where right now: people per room and zone, named people, tracks held in seating or bed zones, vacuums and pets on the plan, open doors and the last room changes."
+    },
     "upsert": {
       "name": "Add or update plan items",
       "description": "Add items to the plan, or merge fields into existing items with the same id. The whole change is validated and saved as one revision.",

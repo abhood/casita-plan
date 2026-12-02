@@ -50,6 +50,11 @@ export const learnStop = (hass: Hass, minCount = 5) =>
   hass.callWS<{ suggestions: { polygon: Pt[]; hits: number; floor: string }[] }>({ type: "casita_plan/learn/stop", min_count: minCount })
     .then((r) => r.suggestions);
 
+/** Ignore-zone suggestions from tracks that sat in one spot for a long time without ever walking in. */
+export const ghosts = (hass: Hass) =>
+  hass.callWS<{ suggestions: { polygon: Pt[]; floor: string; room?: string; minutes: number }[] }>({ type: "casita_plan/ghosts" })
+    .then((r) => r.suggestions);
+
 export const recordStart = (hass: Hass, duration: number) =>
   hass.callWS<{ file: string }>({ type: "casita_plan/record/start", duration }).then((r) => r.file);
 export const recordStop = (hass: Hass) => hass.callWS<{ file: string | null }>({ type: "casita_plan/record/stop" }).then((r) => r.file);

@@ -30,14 +30,16 @@ Whenever new radar data arrives, at most **10 times a second**, plus a housekeep
 5. **Associate.** Each track predicts where its person is now. Detections are assigned to tracks by the **Hungarian
    algorithm**: the assignment with the smallest total distance, within a gate of `gate_ft` + `max_speed_ftps`·dt.
    Unlike nearest-first matching, two people walking past each other keep their own IDs. Unmatched detections start
-   new tracks. A track is **confirmed** after 2 hits; unconfirmed tracks die after 0.6 s without a hit.
+   new tracks, unless a person was lost within `handover_s` and `handover_ft` of the spot: then the lost track is
+   **handed over** and continues with its id, name and zone timers (see [Handover](#handover)). A track is
+   **confirmed** after 2 hits; unconfirmed tracks die after 0.6 s without a hit.
 6. **Filter.** A constant-velocity **Kalman filter** per axis smooths each track. It uses the detection's own error, so
    far-away radar points move a track less than close ones. `accel_noise` sets how quickly it follows changes of speed.
    (`filter: alpha_beta` selects the older fixed-gain filter.)
 7. **Coast.** A confirmed track that stops getting hits slows down (its velocity halves each update). It lives for
    `coast_s` seconds, or longer when something says the person is still there:
    - a presence sensor in its room is on (up to `hold_s`)
-   - it is inside a zone with its own `hold_s`
+   - it is inside a zone with a `type` (seating, bed, workstation, bath) or its own `hold_s`
 8. **Rooms and zones.** Rooms are sticky: a track keeps its room until it is more than `room_hold_ft` past the
    boundary. This stops someone standing in a doorway from flickering between two rooms.
 9. **Events.** Each update produces transitions:
@@ -48,6 +50,9 @@ Whenever new radar data arrives, at most **10 times a second**, plus a housekeep
    | `room` | a confirmed track changes room | `from`, `to`, `via` (the door or opening within `doorway_ft`), `name` |
    | `zone_enter` / `zone_leave` | a confirmed track enters or leaves a zone | `zone`, `name` |
    | `lost` | a confirmed track expires | `room`, `zones`, `name` |
+   | `approach` | a person walking toward a doorway will reach it within `approach_s` | `room`, `to`, `via`, `eta` (s), `name` |
+
+   Vacuums and pets (see [Not people](#not-people)) produce no events.
 
    They are fired on the Home Assistant bus as `casita_plan_transition` and drive the
    [movement event entities](entities-and-automations.md).
@@ -62,18 +67,29 @@ on the plan:
 - **Presence sensors** in the room (PIR, LD2410, other mmWave, occupancy): while one is on, a confirmed track in that
   room is held for up to `hold_s` (45 s by default) after its last detection. The room's `occupied` entity also stays
   on.
-- **Zone holds.** A zone with `hold_s: 600` over the couch keeps a person who sat down there for up to 10 minutes
-  after the radar loses them.
+- **Typed zones.** Draw a zone over the couch, bed, desk or tub and set its `type` (seating, bed, workstation, bath).
+  A person the radar loses inside it stays counted for the type's hold (10 min on seating, 30 min in bed), and much
+  longer while the zone's `hold_when` entity is on: the TV is playing, sleep mode is on, the PC is on. The dot is
+  drawn with a dashed ring while it is held. When they get up, the radar sees them move next to the zone and the same
+  track continues. See [plan-format.md](plan-format.md#zones) for the numbers.
+- **Zone holds.** Any zone can also set its own `hold_s` (and `hold_max_s` with `hold_when`).
 - **The LD2450's own presence timeout** (`number.<node>_presence_timeout`) affects its *Presence* binary sensor, not the
   X/Y targets. You can also use that binary sensor as the room's presence sensor in the plan.
 
 A zone's `min_dwell_s` does the opposite: the zone only counts someone after they have stayed that long, so walking
 past the couch doesn't turn on the reading lamp.
 
+## Handover
+
+The LD2450 drops people now and then: someone stands still for a few seconds, walks behind a pillar, or two people
+pass close together. Without help their track ends and a new one starts a moment later. With handover, a new detection
+within `handover_ft` (4 ft) of where a person was lost, within `handover_s` (10 s), continues that person: same track
+id, same name, same zone timers, and a vacuum stays a vacuum. The `new` event that follows has `resumed: true`.
+
 ## Naming people
 
-The radar can't tell who someone is, but a phone can tell which room they are in. List people at the top of the plan
-(or in the panel: Settings → People names):
+The radar can't tell who someone is, but a phone (or watch, or tag) can tell which room they are in. List people at the
+top of the plan (or in the panel: Settings → People names):
 
 ```yaml
 people:
@@ -81,10 +97,64 @@ people:
     entity: sensor.alex_phone_area     # Bermuda, ESPresense, or any sensor whose state is a room / area
 ```
 
-The entity's state is matched to plan rooms by Home Assistant area id or name, or by room id or name. When exactly
-one confirmed track is in that room, the track gets the name. If several are there, a track already carrying the name
-keeps it. The name shows next to the dot, in the occupied sensors' `names` attribute, in transition events, and in
-`sensor.plan_<name>_room`.
+The entity's state is matched to plan rooms by Home Assistant area id or name, or by room id or name. `not_home` or
+`away` means the person is out.
+
+Names are **sticky**. A name is put on a track only when that is unambiguous: the person's room has exactly one
+confirmed track without a name, and no other unnamed person is in that room too. From then on the name stays with the
+track as it moves, through handovers, even if the phone is left on the kitchen table. The name is dropped, and the
+person shows as `unknown` until it is unambiguous again, when:
+
+- two named people pass within 1.8 ft of each other (the radar may have swapped them), or
+- the person's room presence points at a room their track is not in or next to, for 20 s or more (the phone went
+  somewhere without them, or the binding was wrong), or they are reported away.
+
+The name shows next to the dot, in the occupied sensors' `names` attribute, in transition events, and in
+`sensor.plan_<name>_room` (whose `tracking` attribute is `tracked`, `unknown` or `away`).
+
+Room presence from phones needs a Bluetooth source in each room. Run `bluetooth_proxy` on ESP32 boards (a separate
+board is better than the radar node, whose radio is busy with Wi-Fi) and use Bermuda to turn the signal strengths into
+an area. Android phones can advertise an iBeacon from the Home Assistant app (BLE Transmitter sensor); iPhones cannot
+advertise in the background, so for an iPhone user, track a watch or a small BLE tag instead.
+
+## Not people
+
+**Robot vacuums.** Give the vacuum widget a `dock: [x, y]` (Edit → select the vacuum). While the vacuum is anything
+but `docked`, a track that appears within `dock_ft` (3 ft) of the dock is tagged as the vacuum. It is still tracked,
+so it cannot take over a person's track as it passes them, but it is not counted, named or reported, and the plan
+draws it as a grey disc. When the vacuum docks, a "vacuum" track that is still roaming elsewhere turns back into a
+person. The LD2450 follows three targets, so while the vacuum runs, one of a radar's slots is taken.
+
+**Pets** (opt-in: `tracking: {pet_filter: true}`, or Settings → Tracking). A track that appears mid-room (not through
+a doorway) in a room whose every doorway has a contact sensor and is closed, where no person has been for
+`pet_quiet_s` (30 min), and whose presence sensors are off, cannot be a person who walked in: it is tagged as a pet.
+This only works for rooms closed with sensored doors; elsewhere a cat is counted like a person. The radar gives no
+signal strength or size, so there is no way to tell a cat from a person by the way it moves.
+
+## Approach events
+
+When a person walks toward a doorway (at least `approach_speed_ftps`, heading within about 35° of it, within
+`approach_ft`) and will reach it within `approach_s`, an `approach` event fires once, before they get there. The
+destination room's movement entity fires `approach` with `from`, `via` and `eta`, so a hallway or bathroom light can be
+on by the time they walk in:
+
+```yaml
+triggers:
+  - trigger: state
+    entity_id: event.plan_hall_movement
+conditions:
+  - condition: state
+    entity_id: event.plan_hall_movement
+    attribute: event_type
+    state: approach
+  - condition: time
+    after: "22:00:00"
+    before: "06:00:00"
+actions:
+  - action: light.turn_on
+    target: {entity_id: light.hall_night}
+    data: {brightness_pct: 5}
+```
 
 ## Ghosts
 
@@ -99,6 +169,14 @@ or glass surfaces. In order of preference, fix them by:
 4. letting the integration **learn** the ignore zones. In the panel, open Radar tools → Learn ignore zones and press
    Start with the rooms empty, with fans and HVAC running as usual. Afterwards it suggests rectangles over the
    cells that kept triggering, and you review them before they are added.
+5. **Suggest from still tracks** (same place, any time): the integration keeps an eye on tracks that appeared mid-room
+   (not through a doorway) and have stayed within about half a foot of one spot for 15 minutes (`ghost_min_s`,
+   `ghost_spread_ft`). Those are usually reflections. It suggests a circle over each; nothing is added until you accept.
+   Zones with a `type` (seating, bed, ...) are never suggested, because a person reading in the same chair every
+   evening looks just like a ghost.
+
+For a ceiling fan, select the fan in the editor and press **Ignore radar under this fan**: it draws a circle under the
+blades that is only active while the fan runs.
 
 One-off ghosts never become confirmed tracks, so they don't reach the entities.
 
@@ -145,6 +223,16 @@ tracking:
   room_margin_ft: 0.6     # tolerance when clipping detections to coverage rooms
   room_hold_ft: 1.5       # how far past a room boundary a track must go before it changes room
   doorway_ft: 2.5         # how close to an opening a room change must be to report it as `via`
+  handover_s: 10.0        # a new track this soon after a person was lost nearby continues that person...
+  handover_ft: 4.0        # ...if it appears within this distance
+  dock_ft: 3.0            # a track appearing this near a vacuum's dock while it is out is the vacuum
+  pet_filter: false       # tag tracks appearing in a closed, long-empty room as pets
+  pet_quiet_s: 1800       # ...long-empty: no person in it for this long
+  approach_ft: 6.0        # approach events: within this distance of a doorway...
+  approach_s: 2.5         # ...reaching it within this many seconds...
+  approach_speed_ftps: 1.2  # ...walking at least this fast
+  ghost_min_s: 900        # still-track ghost suggestions: lasted this long...
+  ghost_spread_ft: 0.6    # ...without moving more than this (RMS)
 ```
 
 Changes apply as soon as the plan is saved.
@@ -157,6 +245,9 @@ Symptoms and what to adjust:
 | Two people close together merge into one | Lower `fuse_dist_ft` / `gate_ft` |
 | Dots jitter | Lower `accel_noise` (or `alpha` with `alpha_beta`) |
 | Dots lag behind people | Raise `accel_noise`; check the node sends frame events (Health shows "frames", ~10/s) |
-| People vanish when they sit down | Add a presence sensor for the room, or a zone with `hold_s` over the seat |
+| People vanish when they sit down | Draw a zone over the seat with `type: seating` (or `bed`, `workstation`); add a presence sensor for the room |
+| The vacuum counts as a person | Give the vacuum widget a `dock` |
+| A person stays on the couch after leaving | Shorten the zone's `hold_s` / `hold_max_s`, or use a `hold_when` that turns off when they leave |
+| One person gets two ids after a pause | Raise `handover_s` / `handover_ft` |
 | Lights go off when someone pauses in a doorway | Raise `room_hold_ft` |
 | Walking past turns a zone on | Give the zone `min_dwell_s` |

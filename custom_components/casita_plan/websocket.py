@@ -26,7 +26,7 @@ IMAGE_TYPES = (".svg", ".png", ".jpg", ".jpeg", ".webp")
 
 def async_register(hass: HomeAssistant) -> None:
     for cmd in (ws_plan_get, ws_plan_save, ws_plan_subscribe, ws_tracks_subscribe, ws_assets, ws_upload,
-                ws_discover, ws_calibrate, ws_coverage, ws_coverage_suggest, ws_heatmap, ws_learn_start, ws_learn_stop,
+                ws_discover, ws_calibrate, ws_coverage, ws_coverage_suggest, ws_heatmap, ws_learn_start, ws_learn_stop, ws_ghosts,
                 ws_record_start, ws_record_stop, ws_recordings, ws_events):
         websocket_api.async_register_command(hass, cmd)
 
@@ -240,6 +240,13 @@ def ws_learn_start(hass: HomeAssistant, connection: websocket_api.ActiveConnecti
 @callback
 def ws_learn_stop(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     connection.send_result(msg["id"], _data(hass)["engine"].learn_stop(msg["min_count"]))
+
+
+@websocket_api.websocket_command({vol.Required("type"): "casita_plan/ghosts"})
+@callback
+def ws_ghosts(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Ignore-zone suggestions from tracks that sat in one spot for a long time without ever walking in."""
+    connection.send_result(msg["id"], {"suggestions": _data(hass)["engine"].ghost_suggestions()})
 
 
 @websocket_api.websocket_command({vol.Required("type"): "casita_plan/record/start",

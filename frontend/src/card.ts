@@ -85,7 +85,7 @@ export class CasitaPlanCard extends LitElement {
     setLanguage(this.hass);
     if (!this._cfg) return nothing;
     const fid = this._plan?.floors.find((f) => f.id === this._cfg.floor)?.id ?? this._plan?.floors[0]?.id;
-    const people = this._tracks.tracks.filter((t) => t.confirmed && (!t.floor || t.floor === fid)).length;
+    const people = this._tracks.tracks.filter((t) => t.confirmed && !t.kind && (!t.floor || t.floor === fid)).length;
     const bgStyle = this._cfg.background ? `--casita-plan-bg:${this._cfg.background};` : "";
     return html`<ha-card .header=${this._cfg.title}>
       <div class="wrap" style=${`height:${this._cfg.height ?? "420px"};${bgStyle}`}>

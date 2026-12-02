@@ -9,6 +9,8 @@ get_plan:
       selector:
         boolean:
 
+get_status:
+
 upsert:
   fields:
     items:

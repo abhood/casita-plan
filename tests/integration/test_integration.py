@@ -128,6 +128,33 @@ async def test_websocket_tools(hass: HomeAssistant, setup, hass_ws_client) -> No
     assert msg["success"] and msg["result"]["total"] > 0
 
 
+async def test_get_status_and_ghosts(hass: HomeAssistant, setup, hass_ws_client) -> None:
+    await _frames(hass, "radar-living", "0,2000,0;0,0,0;0,0,0")
+    res = await hass.services.async_call(DOMAIN, "get_status", {}, blocking=True, return_response=True)
+    assert res["people_total"] == 1
+    floor = next(iter(res["floors"].values()))
+    assert floor["rooms"]["living"]["people"] == 1 and floor["tracks"][0]["room"] == "living"
+    assert floor["zones"]["couch"]["type"] == "seating"
+    assert any(e["type"] == "new" for e in res["recent"])
+    assert res["people"]["Alex"]["state"] in ("unknown", "tracked", "away")
+    assert "approach" in hass.states.get("event.plan_living_movement").attributes["event_types"]
+
+    ws = await hass_ws_client(hass)
+    await ws.send_json({"id": 1, "type": "casita_plan/ghosts"})
+    msg = await ws.receive_json()
+    assert msg["success"] and msg["result"]["suggestions"] == []
+
+
+async def test_vacuum_out_is_not_counted(hass: HomeAssistant, setup) -> None:
+    hass.states.async_set("vacuum.robot", "cleaning")
+    await hass.async_block_till_done()
+    eng = hass.data[DOMAIN]["engine"]
+    assert any(tr.vacuums_out for tr in eng.trackers.values())
+    hass.states.async_set("vacuum.robot", "docked")
+    await hass.async_block_till_done()
+    assert not any(tr.vacuums_out for tr in eng.trackers.values())
+
+
 async def test_diagnostics(hass: HomeAssistant, setup) -> None:
     from custom_components.casita_plan.diagnostics import async_get_config_entry_diagnostics
     diag = await async_get_config_entry_diagnostics(hass, setup)

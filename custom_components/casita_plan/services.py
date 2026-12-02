@@ -1,5 +1,6 @@
 """Services with response data, so scripts and AI assistants (e.g. through the Home Assistant MCP server) can read and
-edit the plan: casita_plan.get_plan, casita_plan.upsert, casita_plan.remove, casita_plan.validate."""
+edit the plan (casita_plan.get_plan, casita_plan.upsert, casita_plan.remove, casita_plan.validate) and read what is
+happening right now (casita_plan.get_status)."""
 from __future__ import annotations
 
 import copy
@@ -25,9 +26,12 @@ Every item has a unique lowercase id ([a-z0-9][a-z0-9_-]*) across the whole plan
 - sensors: ld2450 radar {id, kind: ld2450, at, heading, fov: 120, range: 19.7, device (ESPHome node name), coverage: [room ids],
   status: proposed|active|disabled, mirror?}; presence {id, kind: motion|occupancy|presence|ld2410|mmwave, at, entity,
   rooms: [room ids]}; camera {id, kind: camera, at, heading, fov, range, entity}
-- zones: {id, kind: zone|ignore, name, polygon, hold_s?, min_dwell_s?, active_when? (ignore zones: only while entity on)}
+- zones: {id, kind: zone|ignore, name, polygon, type?: seating|bed|workstation|bath (keeps a still person counted),
+  hold_s?, hold_max_s?, hold_when? (entity: use hold_max_s while on), min_dwell_s?,
+  active_when? (ignore zones: only while entity on)}
 - labels: {id, text, at, size?}
-- devices: {id, kind: thermostat|vacuum|energy|car|appliance|media|reading|alarm|cover, at, entity?/...}
+- devices: {id, kind: thermostat|vacuum|energy|car|appliance|media|reading|alarm|cover, at, entity?/...};
+  vacuum: dock? [x, y] (radar tracks that leave the dock while it cleans are not counted as people)
 - objects (furniture): {id, type: bed|sofa|chair|table|desk|cabinet|counter|island|toilet|tub|shower|sink|fridge|range|washer|
   dryer|dishwasher|tv|rug|plant|car|stairs|rect|circle|polygon|text, at, w?, d?, rotate?}
 Build order that works: rooms -> walls -> openings -> lights matched to light.* entities -> sensors -> zones."""
@@ -40,6 +44,7 @@ REMOVE_SCHEMA = vol.Schema({vol.Required("ids"): vol.All(cv.ensure_list, [cv.str
                             vol.Optional("base_revision"): vol.Coerce(int)})
 VALIDATE_SCHEMA = vol.Schema({vol.Optional("plan"): dict, vol.Optional("items"): [ITEM]})
 GET_SCHEMA = vol.Schema({vol.Optional("floor"): cv.string, vol.Optional("include_schema", default=True): cv.boolean})
+STATUS_SCHEMA = vol.Schema({})
 
 
 def _find(doc: dict, item_id: str) -> tuple[dict, str, int] | None:
@@ -144,7 +149,12 @@ def async_register(hass: HomeAssistant) -> None:
         errs = validate(doc)
         return {"valid": not errs, "errors": errs, "changes": notes}
 
+    async def get_status(call: ServiceCall) -> ServiceResponse:
+        """Who is where right now: people per room and zone, named people, open doors and the last transitions."""
+        return hass.data[DOMAIN]["engine"].status()
+
     hass.services.async_register(DOMAIN, "get_plan", get_plan, GET_SCHEMA, supports_response=SupportsResponse.ONLY)
+    hass.services.async_register(DOMAIN, "get_status", get_status, STATUS_SCHEMA, supports_response=SupportsResponse.ONLY)
     hass.services.async_register(DOMAIN, "upsert", upsert, UPSERT_SCHEMA, supports_response=SupportsResponse.OPTIONAL)
     hass.services.async_register(DOMAIN, "remove", remove, REMOVE_SCHEMA, supports_response=SupportsResponse.OPTIONAL)
     hass.services.async_register(DOMAIN, "validate", validate_svc, VALIDATE_SCHEMA, supports_response=SupportsResponse.ONLY)
