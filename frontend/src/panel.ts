@@ -51,6 +51,7 @@ const TRACKING_FIELDS: [string, string, number, number][] = [
   ["room_margin_ft", "Room edge tolerance (ft)", 0.6, 0.1],
   ["room_hold_ft", "Room change hysteresis (ft)", 1.5, 0.1],
   ["doorway_ft", "Doorway match distance (ft)", 2.5, 0.1],
+  ["wall_ghost_ft", "Drop through-wall echoes within (ft, 0 = off)", 4, 0.5],
   ["handover_s", "Pick up a lost person again within (s)", 10, 1],
   ["handover_ft", "... if they reappear within (ft)", 4, 0.5],
   ["dock_ft", "Vacuum: tracks leaving within (ft) of the dock", 3, 0.5],

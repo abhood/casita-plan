@@ -94,6 +94,22 @@ def segment_rect(a: Sequence[float], b: Sequence[float], thickness: float) -> li
     return [(a[0] + nx, a[1] + ny), (b[0] + nx, b[1] + ny), (b[0] - nx, b[1] - ny), (a[0] - nx, a[1] - ny)]
 
 
+def segment_intersection(a: Sequence[float], b: Sequence[float], c: Sequence[float], d: Sequence[float]
+                         ) -> tuple[float, Point] | None:
+    """Where segments a-b and c-d cross: (fraction along a-b, point), or None (parallel segments never cross)."""
+    rx, ry = b[0] - a[0], b[1] - a[1]
+    sx, sy = d[0] - c[0], d[1] - c[1]
+    den = rx * sy - ry * sx
+    if abs(den) < 1e-12:
+        return None
+    qx, qy = c[0] - a[0], c[1] - a[1]
+    t = (qx * sy - qy * sx) / den
+    u = (qx * ry - qy * rx) / den
+    if not (0.0 <= t <= 1.0 and 0.0 <= u <= 1.0):
+        return None
+    return t, (a[0] + t * rx, a[1] + t * ry)
+
+
 def segment_distance(p: Sequence[float], a: Sequence[float], b: Sequence[float]) -> float:
     """Distance from point p to segment a-b."""
     dx, dy = b[0] - a[0], b[1] - a[1]

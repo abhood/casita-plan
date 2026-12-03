@@ -175,6 +175,15 @@ or glass surfaces. In order of preference, fix them by:
    Zones with a `type` (seating, bed, ...) are never suggested, because a person reading in the same chair every
    evening looks just like a ghost.
 
+**Through-wall echoes.** An LD2450 sees through drywall, so a radar can report a person in the next room, and its
+coverage rooms then pull that report just inside its own room as a second person (someone on the toilet showing up in
+the bedroom, for example). When the next room's radar sees that person too, the tracker treats the pair as one person:
+two detections from different radars within `wall_ghost_ft` (4 ft) of each other, with a wall (not a door) between
+them, where neither radar could see the other detection except through that wall. It keeps the one an existing track
+was already following (the person walked in; the echo pops up), or with no history the one nearer its own radar. It
+needs the walls drawn in the plan and a radar covering each side; set `wall_ghost_ft: 0` to turn it off. Somebody standing right against
+the wall on the other side is dropped too while it applies, so keep the distance small.
+
 For a ceiling fan, select the fan in the editor and press **Ignore radar under this fan**: it draws a circle under the
 blades that is only active while the fan runs.
 
@@ -223,6 +232,7 @@ tracking:
   room_margin_ft: 0.6     # tolerance when clipping detections to coverage rooms
   room_hold_ft: 1.5       # how far past a room boundary a track must go before it changes room
   doorway_ft: 2.5         # how close to an opening a room change must be to report it as `via`
+  wall_ghost_ft: 4.0      # drop a radar's through-wall echo of a person another radar sees directly (0 = off)
   handover_s: 10.0        # a new track this soon after a person was lost nearby continues that person...
   handover_ft: 4.0        # ...if it appears within this distance
   dock_ft: 3.0            # a track appearing this near a vacuum's dock while it is out is the vacuum

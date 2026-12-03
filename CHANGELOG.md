@@ -4,6 +4,11 @@ All notable changes are listed here. Versions follow [Semantic Versioning](https
 
 ## [Unreleased]
 
+### Through-wall echoes
+
+- A radar's view of a person through a wall (pulled into its own room as a second person) is dropped when another
+  radar sees that person directly within `wall_ghost_ft` (default 4 ft) on the other side of a wall.
+
 ### Radar and tracking
 
 - Radar nodes send one `esphome.casita_plan_frame` event per frame (all three targets); the engine prefers it over

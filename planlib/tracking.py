@@ -12,7 +12,7 @@ import math
 from dataclasses import dataclass, field, replace
 from typing import Iterable
 
-from .geometry import point_in_polygon, segment_distance, sensor_to_plan
+from .geometry import point_in_polygon, segment_distance, segment_intersection, sensor_to_plan
 
 FT_PER_M = 3.28084
 MM_PER_FT = 304.8
@@ -131,6 +131,8 @@ class Track:
 @dataclass
 class TrackerSettings:
     fuse_dist_ft: float = 2.0          # detections from different radars closer than this are one person
+    wall_ghost_ft: float = 4.0         # drop a radar's through-wall view of a person another radar sees directly, if
+                                       # within this distance on the other side of a wall (0 = off)
     gate_ft: float = 3.5               # max jump to associate a detection with a track (plus max_speed_ftps * dt)
     max_speed_ftps: float = 10.0       # walking fast ~ 5 ft/s
     filter: str = "kalman"             # kalman | alpha_beta
@@ -231,8 +233,9 @@ def _kf_update(pos: float, vel: float, P: list[float], z: float, r: float) -> tu
 class Tracker:
     def __init__(self, rooms: list[dict], zones: list[dict], radars: list[RadarConfig],
                  settings: TrackerSettings | None = None, openings: list[dict] | None = None,
-                 docks: dict[str, tuple[float, float]] | None = None):
+                 docks: dict[str, tuple[float, float]] | None = None, walls: list[dict] | None = None):
         self.rooms = {r["id"]: r for r in rooms}
+        self.walls = [w for w in (walls or []) if w.get("a") and w.get("b") and w.get("style") != "mockup"]
         self.zones = [z for z in zones if z.get("kind", "zone") == "zone"]
         self.ignore = [z for z in zones if z.get("kind") == "ignore"]
         self.openings = [o for o in (openings or []) if o.get("a") and o.get("b") and o.get("kind") not in WINDOW_KINDS]
@@ -342,6 +345,52 @@ class Tracker:
 
     to_plan = project      # older name
 
+    def crosses_wall(self, a: tuple[float, float], b: tuple[float, float], skip_a_ft: float = 0.0) -> bool:
+        """Whether the straight line a-b passes through a wall (not through a door or other walkable opening).
+        Crossings within skip_a_ft of a are ignored (a radar mounted on a wall)."""
+        length = math.hypot(b[0] - a[0], b[1] - a[1])
+        for w in self.walls:
+            hit = segment_intersection(a, b, w["a"], w["b"])
+            if hit is None or hit[0] * length < skip_a_ft:
+                continue
+            if not any(segment_distance(hit[1], o["a"], o["b"]) <= 0.3 for o in self.openings):
+                return True
+        return False
+
+    def wall_bleed(self, dets: list[Detection]) -> list[Detection]:
+        """Drop a radar's view of a person through a wall. Two detections from different radars within wall_ghost_ft
+        of each other, with a wall (not a door) between them, where each radar could only see the other detection
+        through that wall, are one person: one radar sees them directly, the other through the wall (its coverage
+        rooms pull that view just inside its own room). The one an established track was already following is kept
+        (the person walked in, the echo pops up); with no track history, the one nearer its own radar."""
+        lim = self.s.wall_ghost_ft
+        if lim <= 0 or not self.walls or len(self.radars) < 2:
+            return dets
+
+        def sees(det: Detection, p: tuple[float, float]) -> bool:      # some radar of det sees p with no wall between
+            return any(src in self.radars and not self.crosses_wall(self.radars[src].at, p, 0.5) for src in det.sources)
+
+        def rank(det: Detection, other: Detection) -> tuple[float, float]:
+            # the oldest track this detection continues (near it, and nearer it than the other one)
+            near = [t.created for t in self.tracks
+                    if math.hypot(t.x - det.x, t.y - det.y) <= min(self.s.gate_ft, math.hypot(t.x - other.x, t.y - other.y))]
+            rng = min((math.hypot(self.radars[r].at[0] - det.x, self.radars[r].at[1] - det.y)
+                       for r in det.sources if r in self.radars), default=BIG)
+            return (min(near) if near else BIG, rng)          # lower is more trustworthy
+
+        drop: set[int] = set()
+        for i, d in enumerate(dets):
+            for k in range(i + 1, len(dets)):
+                e = dets[k]
+                if i in drop or k in drop or set(d.sources) & set(e.sources):
+                    continue
+                if math.hypot(d.x - e.x, d.y - e.y) > lim or not self.crosses_wall((d.x, d.y), (e.x, e.y)):
+                    continue
+                if sees(d, (e.x, e.y)) or sees(e, (d.x, d.y)):
+                    continue                                    # a radar sees both directly: two people
+                drop.add(k if rank(d, e) <= rank(e, d) else i)
+        return [d for i, d in enumerate(dets) if i not in drop]
+
     def fuse(self, dets: list[Detection]) -> list[Detection]:
         """Greedy merge of detections from *different* radars within fuse_dist (inverse-variance weighted)."""
         fused: list[Detection] = []
@@ -397,7 +446,7 @@ class Tracker:
         for rid, targets in raw.items():
             if rid in self.radars:
                 dets += self.project(rid, targets)
-        dets = self.fuse(dets)
+        dets = self.wall_bleed(self.fuse(dets))
         s = self.s
         tdt = min(dt, 1.0)
 
@@ -613,4 +662,4 @@ def docks_from_plan(floor: dict) -> dict[str, tuple[float, float]]:
 
 def tracker_from_floor(floor: dict, settings: TrackerSettings | None = None) -> Tracker:
     return Tracker(floor.get("rooms", []) or [], floor.get("zones", []) or [], radars_from_plan(floor), settings,
-                   floor.get("openings", []) or [], docks_from_plan(floor))
+                   floor.get("openings", []) or [], docks_from_plan(floor), floor.get("walls", []) or [])
