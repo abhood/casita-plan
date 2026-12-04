@@ -1,6 +1,6 @@
 import { LitElement, css, html, nothing, type TemplateResult } from "lit";
 import {
-  assetUrl, coverageMap, discoverRadars, getPlan, ghosts, heatmap, learnStart, learnStop, recordStart, recordStop, savePlan, solvePose,
+  assetUrl, forgetAssetUrl, coverageMap, discoverRadars, getPlan, ghosts, heatmap, learnStart, learnStop, recordStart, recordStop, savePlan, solvePose,
   subscribePlan, subscribeTracks, suggestCoverage, uploadAsset,
 } from "./api";
 import { DEVICE_KINDS } from "./devices";
@@ -183,6 +183,15 @@ export class CasitaPlanPanel extends LitElement {
     this._bgKey = key;
     if (!key) { this._bg = undefined; return; }
     assetUrl(this.hass, key).then((u) => { if (this._bgKey === key) this._bg = u; }).catch(() => (this._bg = undefined));
+  }
+  private _bgRetryAt = 0;
+  /** Re-sign the background once its URL stops working (at most every 30 s, so a missing file does not loop). */
+  private bgError = (): void => {
+    const key = this._bgKey;
+    if (!key || !this.hass || Date.now() < this._bgRetryAt) return;
+    this._bgRetryAt = Date.now() + 30000;
+    forgetAssetUrl(key);
+    assetUrl(this.hass, key).then((u) => { if (this._bgKey === key) this._bg = u; }).catch(() => undefined);
   }
   private setFloor(id: string): void {
     this._floor = id;
@@ -629,6 +638,7 @@ export class CasitaPlanPanel extends LitElement {
       ${this._multi.length && this._editing ? this.renderMultiBar() : nothing}
       <div class="body">
         <casita-plan-view .hass=${this.hass} .plan=${this._plan} .tracks=${this._tracks} .layers=${this._layers} .bgUrl=${this._bg}
+          @casita-bg-error=${this.bgError}
           .editing=${this._editing} .tool=${this._tool} .selected=${this._sel} .snapStep=${this._snap} .deviceKind=${this._devKind}
           .floorId=${f?.id} .heatmap=${this._heat} .analysis=${this._cov} .openingKind=${this._openKind} .objectType=${this._objType}
           .multi=${this._multi} .suggestions=${this._suggest} .calPoints=${this._cal?.pairs.map((p) => p[1]) ?? []}

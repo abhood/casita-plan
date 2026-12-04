@@ -68,6 +68,10 @@ export class CasitaPlanView extends LitElement {
   tracks: TrackPayload = { ts: 0, tracks: [], raw: [] };
   layers: Record<LayerKey, boolean> = { ...DEFAULT_LAYERS };
   bgUrl?: string;
+  /** The background failed to load (usually a signed URL that went stale after a Home Assistant restart). */
+  private bgError = (): void => {
+    this.dispatchEvent(new CustomEvent("casita-bg-error", { bubbles: true, composed: true }));
+  };
   region?: [number, number, number, number];
   editing = false;
   tool: Tool = "select";
@@ -664,7 +668,7 @@ export class CasitaPlanView extends LitElement {
           ${this.renderCoverageClips(f)}
         </defs>
         ${L.background && this.bgUrl ? svg`<image href=${this.bgUrl} x=${ext[0]} y=${ext[1]} width=${ext[2] - ext[0]}
-            height=${ext[3] - ext[1]} preserveAspectRatio="xMidYMid meet" class="bg"></image>` : nothing}
+            height=${ext[3] - ext[1]} preserveAspectRatio="xMidYMid meet" class="bg" @error=${this.bgError}></image>` : nothing}
         ${L.rooms ? f.rooms.map((r) => this.renderRoom(r, occupied.has(r.id), sel === r.id || this.multi.includes(r.id))) : nothing}
         ${L.objects ? (f.objects ?? []).map((o) => renderObject(o as any, this.editing ? o.id : undefined, sel === o.id || this.multi.includes(o.id))) : nothing}
         ${L.analysis && this.analysis ? this.renderAnalysis(this.analysis) : nothing}

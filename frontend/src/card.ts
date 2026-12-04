@@ -1,6 +1,6 @@
 import { LitElement, css, html, nothing } from "lit";
 import { peopleCount, setLanguage } from "./i18n";
-import { assetUrl, getPlan, subscribePlan, subscribeTracks } from "./api";
+import { assetUrl, forgetAssetUrl, getPlan, subscribePlan, subscribeTracks } from "./api";
 import "./plan-view";
 import type { Hass, LayerKey, PlanDoc, Pt, TrackPayload } from "./types";
 import { DEFAULT_LAYERS } from "./types";
@@ -43,12 +43,24 @@ export class CasitaPlanCard extends LitElement {
   disconnectedCallback(): void { super.disconnectedCallback(); this.unsubs.forEach((u) => u()); this.unsubs = []; this._connected = false; }
   protected updated(): void { if (this.hass && !this._connected && this.isConnected && Date.now() >= this._retryAt) this.connect(); }
 
+  private _bgKey?: string;
+  private _bgRetryAt = 0;
+  /** Re-sign the background once its URL stops working (at most every 30 s, so a missing file does not loop). */
+  private bgError = (): void => {
+    const key = this._bgKey;
+    if (!key || !this.hass || Date.now() < this._bgRetryAt) return;
+    this._bgRetryAt = Date.now() + 30000;
+    forgetAssetUrl(key);
+    assetUrl(this.hass, key).then((u) => { if (this._bgKey === key) this._bg = u; }).catch(() => undefined);
+  };
+
   private async connect(): Promise<void> {
     this._connected = true;
     try {
       this._plan = (await getPlan(this.hass)).plan;
       const fl: any = this._plan.floors.find((f) => f.id === this._cfg.floor);
       const bgImg = fl?.background?.image ?? (!fl || fl === this._plan.floors[0] ? this._plan.background?.image : undefined);
+      this._bgKey = bgImg;
       if (bgImg && this.layers().background) this._bg = await assetUrl(this.hass, bgImg).catch(() => undefined);
       const u1 = await subscribeTracks(this.hass, (p) => (this._tracks = p));
       this.unsubs.push(() => void u1());
@@ -90,6 +102,7 @@ export class CasitaPlanCard extends LitElement {
     return html`<ha-card .header=${this._cfg.title}>
       <div class="wrap" style=${`height:${this._cfg.height ?? "420px"};${bgStyle}`}>
         <casita-plan-view .hass=${this.hass} .plan=${this._plan} .tracks=${this._tracks} .layers=${this.layers()} .bgUrl=${this._bg}
+          @casita-bg-error=${this.bgError}
           .region=${this.region()} .floorId=${fid}></casita-plan-view>
         ${this._cfg.show_people_count !== false && people ? html`<div class="count">${peopleCount(people)}</div>` : nothing}
       </div>

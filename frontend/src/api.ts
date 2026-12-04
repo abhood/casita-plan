@@ -25,6 +25,12 @@ export async function assetUrl(hass: Hass, name: string): Promise<string> {
   return r.path;
 }
 
+/** Drop a cached signed URL. Home Assistant's signing key changes on every restart, so a cached URL can stop
+ *  working long before it expires; the views call this when the background fails to load, then sign again. */
+export function forgetAssetUrl(name: string): void {
+  signed.delete(name);
+}
+
 export function fireMoreInfo(node: HTMLElement, entityId: string) {
   node.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId }, bubbles: true, composed: true }));
 }
