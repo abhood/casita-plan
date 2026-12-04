@@ -87,3 +87,30 @@ def test_crosses_wall():
     assert tr.crosses_wall((11, 2), (13, 2))
     assert not tr.crosses_wall((11, 5.5), (13, 5.5))       # through the door
     assert not tr.crosses_wall((2, 2), (11, 2))
+
+
+def test_echo_of_a_person_the_other_radar_just_lost_is_dropped():
+    # sitting still on the toilet: rb loses them (the track coasts / is held), ra keeps seeing them through the wall
+    tr = tracker()
+    people(tr, raw(tr, rb=[TOILET]))
+    for i in range(20):                                  # rb sees nothing now, ra only the echo
+        tr.update(102.0 + i * 0.1, raw(tr, ra=[ECHO]))
+        assert not [x for x in tr.tracks if x.counted and x.room == "a"]
+
+
+def test_someone_already_in_the_bedroom_by_the_wall_is_kept():
+    # a person was tracked in the bedroom before the toilet person sat down: the bedroom detection stays theirs
+    tr = tracker()
+    people(tr, raw(tr, ra=[ECHO]))
+    people(tr, raw(tr, ra=[ECHO], rb=[TOILET]))
+    tr.update(103.0, raw(tr, ra=[ECHO]))
+    assert [x.room for x in tr.tracks if x.counted and x.room == "a"] == ["a"]
+
+
+def test_radar_that_sees_through_the_door_but_misplaces_the_person_is_an_echo():
+    # ra has a clear line to the person through the doorway, yet reports them beside the doorway, behind the wall
+    # (multipath): it reports nobody at their real spot, so its detection is their echo, not a second person
+    tr = tracker()
+    person, echo = (13.0, 5.5), (11.6, 9.0)
+    assert not tr.crosses_wall(tr.radars["ra"].at, person, 0.5) and tr.crosses_wall(echo, person)
+    assert len(people(tr, raw(tr, ra=[echo], rb=[person]))) == 1

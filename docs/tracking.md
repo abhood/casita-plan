@@ -237,6 +237,7 @@ tracking:
   wall_ghost_ft: 4.0      # drop a radar's through-wall echo of a person another radar sees directly (0 = off)
   handover_s: 10.0        # a new track this soon after a person was lost nearby continues that person...
   handover_ft: 4.0        # ...if it appears within this distance
+  echo_young_s: 15.0      # a track this young that was following a through-wall echo is removed
   held_reach_ft: 8.0      # a person held in a zone is picked up again by a detection this near
   held_exit_s: 120        # a new person who appears in a held person's room and walks out this soon releases the hold
   dock_ft: 3.0            # a track appearing this near a vacuum's dock while it is out is the vacuum

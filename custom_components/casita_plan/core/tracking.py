@@ -133,6 +133,7 @@ class TrackerSettings:
     fuse_dist_ft: float = 2.0          # detections from different radars closer than this are one person
     wall_ghost_ft: float = 4.0         # drop a radar's through-wall view of a person another radar sees directly, if
                                        # within this distance on the other side of a wall (0 = off)
+    echo_young_s: float = 15.0         # a track this young whose detections turn out to be through-wall echoes is removed
     gate_ft: float = 3.5               # max jump to associate a detection with a track (plus max_speed_ftps * dt)
     max_speed_ftps: float = 10.0       # walking fast ~ 5 ft/s
     filter: str = "kalman"             # kalman | alpha_beta
@@ -370,8 +371,14 @@ class Tracker:
         if lim <= 0 or not self.walls or len(self.radars) < 2:
             return dets
 
-        def sees(det: Detection, p: tuple[float, float]) -> bool:      # some radar of det sees p with no wall between
-            return any(src in self.radars and not self.crosses_wall(self.radars[src].at, p, 0.5) for src in det.sources)
+        def sees(det: Detection, p: tuple[float, float]) -> bool:
+            # some radar of det has a clear line to p *and* reports someone there besides det: two people. A radar
+            # with a clear line (say through the edge of a doorway) that reports nobody at p is just misplacing the
+            # person at p, which is the echo case.
+            return any(src in self.radars and not self.crosses_wall(self.radars[src].at, p, 0.5)
+                       and any(o is not det and src in o.sources and math.hypot(o.x - p[0], o.y - p[1]) <= self.s.fuse_dist_ft
+                               for o in dets)
+                       for src in det.sources)
 
         def rank(det: Detection, other: Detection) -> tuple[float, float]:
             # the oldest track this detection continues (near it, and nearer it than the other one)
@@ -392,6 +399,27 @@ class Tracker:
                 if sees(d, (e.x, e.y)) or sees(e, (d.x, d.y)):
                     continue                                    # a radar sees both directly: two people
                 drop.add(k if rank(d, e) <= rank(e, d) else i)
+
+        # The same with a person the other radar has just stopped seeing (sitting still on the toilet, lying in the
+        # tub or bed): their track is still on the plan, coasting or held, so a detection that only reaches that spot
+        # through a wall is their echo. Kept when an older track on this side already follows it (a real person there).
+        for i, d in enumerate(dets):
+            if i in drop:
+                continue
+            for t in self.tracks:
+                if not t.counted or set(t.sources) & set(d.sources):
+                    continue
+                if math.hypot(t.x - d.x, t.y - d.y) > lim or not self.crosses_wall((d.x, d.y), (t.x, t.y)):
+                    continue
+                if sees(d, (t.x, t.y)):
+                    continue
+                own = [u.created for u in self.tracks if u is not t and set(u.sources) & set(d.sources)
+                       and math.hypot(u.x - d.x, u.y - d.y) <= self.s.gate_ft]
+                if own and min(own) < t.created:
+                    continue
+                drop.add(i)
+                break
+        self._echoes = [d for i, d in enumerate(dets) if i in drop]
         return [d for i, d in enumerate(dets) if i not in drop]
 
     def fuse(self, dets: list[Detection]) -> list[Detection]:
@@ -449,8 +477,20 @@ class Tracker:
         for rid, targets in raw.items():
             if rid in self.radars:
                 dets += self.project(rid, targets)
+        self._echoes = []
         dets = self.wall_bleed(self.fuse(dets))
         s = self.s
+        # a young track that was following what now turns out to be a through-wall echo was that echo: drop it now
+        # rather than letting it coast (and hold its room) after its detections stop counting
+        for t in list(self.tracks):
+            if now - t.created > s.echo_young_s or t.held:
+                continue
+            if any(set(e.sources) & set(t.sources) and math.hypot(e.x - t.x, e.y - t.y) <= s.gate_ft for e in self._echoes) \
+                    and not any(math.hypot(d.x - t.x, d.y - t.y) <= s.gate_ft for d in dets):
+                self.tracks.remove(t)
+                if t.announced:
+                    self.events.append({"type": "lost", "track": t.id, "room": t.room, "zones": list(t.zones),
+                                        "name": t.name, "reason": "echo"})
         tdt = min(dt, 1.0)
 
         # predict

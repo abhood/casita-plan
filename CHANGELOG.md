@@ -4,6 +4,16 @@ All notable changes are listed here. Versions follow [Semantic Versioning](https
 
 ## [Unreleased]
 
+### Through-wall echoes
+
+- A radar with a clear line to a person (say through the edge of a doorway) that reports them beside it, behind a
+  wall, no longer counts as a second person: it only vouches for two people if it also reports someone at the real
+  spot.
+- A detection that only reaches a person the other radar just stopped seeing (sitting still on the toilet) through
+  a wall is their echo too.
+- A young track that was following an echo is removed at once (`lost` with `reason: echo`) instead of coasting and
+  holding its room. `echo_young_s` (15 s) sets how young.
+
 ### Held people who get up
 
 - A person held in a typed zone (bed, seat) is picked up again by a detection up to `held_reach_ft` (8 ft) away, not
