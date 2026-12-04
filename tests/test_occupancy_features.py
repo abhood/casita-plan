@@ -112,6 +112,49 @@ def test_standing_up_from_a_held_seat_is_the_same_track():
     assert [x.id for x in tr.tracks] == [tid] and tr.tracks[0].held is None
 
 
+def walk(tr, t0, pts, dt=0.1):
+    """One detection per update along pts (fine steps, so the per-update gate is tight, as in the integration)."""
+    t = t0
+    for p in pts:
+        t += dt
+        tr.update(t, at(tr, p))
+    return t
+
+
+def test_held_person_is_picked_up_a_few_feet_away():
+    tr = tracker()
+    t = run(tr, 0, [(4, 2)])
+    tid = tr.tracks[0].id
+    tr.update(t + 120, {"r": []})
+    assert tr.tracks[0].held == "sofa"
+    t = walk(tr, t + 120, [(9.5, 4.5)] * 3)             # first seen 6 ft from the seat, beyond the per-update gate
+    assert [x.id for x in tr.tracks] == [tid] and tr.tracks[0].held is None
+
+
+def test_getting_up_unseen_and_walking_out_releases_the_hold():
+    tr = tracker(held_reach_ft=2.0)                      # too far for the reach: a new track appears ...
+    t = run(tr, 0, [(4, 2)])
+    held_id = tr.tracks[0].id
+    tr.tracks[0].name = "Sam"
+    tr.update(t + 120, {"r": []})
+    pts = [(8 + 0.3 * i, 5.5) for i in range(30)]       # ... and walks out through the door into room b
+    t = walk(tr, t + 120, pts)
+    people = [x for x in tr.tracks if x.counted]
+    assert len(people) == 1 and people[0].id != held_id and people[0].room == "b"
+    assert people[0].name == "Sam"                       # the name follows the person who got up
+    assert tr.occupancy().get("sofa", 0) == 0
+
+
+def test_someone_else_walking_through_keeps_the_hold():
+    tr = tracker()
+    t = run(tr, 0, [(4, 2)])
+    held_id = tr.tracks[0].id
+    tr.update(t + 120, {"r": []})
+    pts = [(20 - 0.3 * i, 5.5) for i in range(30)]      # someone comes in from room b (born there) and goes back
+    t = walk(tr, t + 120, pts + list(reversed(pts)))
+    assert any(x.id == held_id and x.held == "sofa" for x in tr.tracks)
+
+
 # ---------------------------------------------------------------- vacuums and pets
 def test_vacuum_leaving_its_dock_is_not_a_person():
     tr = tracker()

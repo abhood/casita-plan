@@ -148,6 +148,9 @@ class TrackerSettings:
     doorway_ft: float = 2.5            # how near an opening a room change must happen to be credited to it
     handover_s: float = 10.0           # a new track this soon after a person was lost nearby continues that person ...
     handover_ft: float = 4.0           # ... if it appears within this distance (keeps id, name, zone timers)
+    held_reach_ft: float = 8.0         # a person held in a zone (still, unseen) is picked up by a detection this near
+    held_exit_s: float = 120.0         # a new person who appears in a held person's room and walks out within this
+                                       # long was that person getting up: the hold is released (no ghost left behind)
     dock_ft: float = 3.0               # a track appearing this near a vacuum's dock while it is out is the vacuum
     pet_filter: bool = False           # tag tracks that appear in a closed, long-empty room as pets
     pet_quiet_s: float = 1800.0        # ... "long-empty": no person in the room for this long
@@ -463,10 +466,12 @@ class Tracker:
         gate = s.gate_ft + s.max_speed_ftps * tdt
         cost = []
         for t in self.tracks:
+            # a held person (sitting or lying still, unseen) may first be seen again a few feet away as they get up
+            g = max(gate, s.held_reach_ft) if t.held else gate
             row = []
             for d in dets:
                 dist = math.hypot(d.x - t.x, d.y - t.y)
-                row.append(dist - (0.05 if t.confirmed else 0.0) if dist <= gate else BIG)
+                row.append(dist - (0.05 if t.confirmed else 0.0) if dist <= g else BIG)
             cost.append(row)
         pairs = hungarian(cost) if self.tracks and dets else []
         used_t = {i for i, _ in pairs}
@@ -533,6 +538,7 @@ class Tracker:
                 if t.kind == VACUUM and not any(math.hypot(t.x - p[0], t.y - p[1]) <= s.dock_ft for p in self.docks.values()):
                     t.kind, t.announced = PERSON, False
 
+        released: list[tuple[Track, str]] = []
         for t in self.tracks:
             new = self.room_at(t.x, t.y)
             old = t.room
@@ -549,6 +555,8 @@ class Tracker:
             if old and t.room != old and t.announced:
                 self.events.append({"type": "room", "track": t.id, "from": old, "to": t.room,
                                     "via": self.doorway(t.x, t.y, old, t.room), "name": t.name})
+                if not t.resumed and now - t.created <= s.held_exit_s and self.room_at(t.x0, t.y0) == old:
+                    released.append((t, old))
             if not t.announced:
                 t.announced = True
                 ev = {"type": "new", "track": t.id, "room": t.room, "name": t.name}
@@ -568,7 +576,23 @@ class Tracker:
                     self.events.append({"type": "zone_leave", "track": t.id, "zone": z, "name": t.name})
             t.zones = zs
             self._approach(t, now)
+        for t, room in released:
+            self._release_held(t, room)
         return self.tracks
+
+    def _release_held(self, walker: Track, room: str) -> None:
+        """A person who appeared in `room` and has just walked out of it, while someone is held (still, unseen) in a
+        zone there: the radar missed them getting up, so the held person is this walker. Drop the hold (the nearest
+        one to where the walker first appeared) instead of leaving a ghost in the bed or chair."""
+        held = [h for h in self.tracks if h.held and h.room == room and h is not walker and h.counted]
+        if not held:
+            return
+        h = min(held, key=lambda h: math.hypot(h.x - walker.x0, h.y - walker.y0))
+        self.tracks.remove(h)
+        if walker.name is None and h.name:
+            walker.name = h.name
+        self.events.append({"type": "lost", "track": h.id, "room": h.room, "zones": list(h.zones), "name": h.name,
+                            "reason": "got_up", "continued_by": walker.id})
 
     def _approach(self, t: Track, now: float) -> None:
         """Emit an `approach` event when a person is walking toward a doorway and will reach it within approach_s."""

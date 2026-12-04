@@ -54,6 +54,8 @@ const TRACKING_FIELDS: [string, string, number, number][] = [
   ["wall_ghost_ft", "Drop through-wall echoes within (ft, 0 = off)", 4, 0.5],
   ["handover_s", "Pick up a lost person again within (s)", 10, 1],
   ["handover_ft", "... if they reappear within (ft)", 4, 0.5],
+  ["held_reach_ft", "Held (still) person: pick up again within (ft)", 8, 0.5],
+  ["held_exit_s", "Held person who got up unseen: release if a new person walks out within (s)", 120, 10],
   ["dock_ft", "Vacuum: tracks leaving within (ft) of the dock", 3, 0.5],
   ["approach_ft", "Approach events: within (ft) of a door", 6, 0.5],
   ["approach_s", "... reaching it within (s)", 2.5, 0.5],

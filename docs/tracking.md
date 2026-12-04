@@ -70,8 +70,10 @@ on the plan:
 - **Typed zones.** Draw a zone over the couch, bed, desk or tub and set its `type` (seating, bed, workstation, bath).
   A person the radar loses inside it stays counted for the type's hold (10 min on seating, 30 min in bed), and much
   longer while the zone's `hold_when` entity is on: the TV is playing, sleep mode is on, the PC is on. The dot is
-  drawn with a dashed ring while it is held. When they get up, the radar sees them move next to the zone and the same
-  track continues. See [plan-format.md](plan-format.md#zones) for the numbers.
+  drawn with a dashed ring while it is held. When they get up, the radar sees them move next to the zone (within
+  `held_reach_ft`, 8 ft) and the same track continues. If the radar misses that and a new person appears in the room
+  and walks out within `held_exit_s` (2 min), that was them: the hold is released and the name moves to the walker,
+  so no ghost stays behind in the bed or chair. See [plan-format.md](plan-format.md#zones) for the numbers.
 - **Zone holds.** Any zone can also set its own `hold_s` (and `hold_max_s` with `hold_when`).
 - **The LD2450's own presence timeout** (`number.<node>_presence_timeout`) affects its *Presence* binary sensor, not the
   X/Y targets. You can also use that binary sensor as the room's presence sensor in the plan.
@@ -235,6 +237,8 @@ tracking:
   wall_ghost_ft: 4.0      # drop a radar's through-wall echo of a person another radar sees directly (0 = off)
   handover_s: 10.0        # a new track this soon after a person was lost nearby continues that person...
   handover_ft: 4.0        # ...if it appears within this distance
+  held_reach_ft: 8.0      # a person held in a zone is picked up again by a detection this near
+  held_exit_s: 120        # a new person who appears in a held person's room and walks out this soon releases the hold
   dock_ft: 3.0            # a track appearing this near a vacuum's dock while it is out is the vacuum
   pet_filter: false       # tag tracks appearing in a closed, long-empty room as pets
   pet_quiet_s: 1800       # ...long-empty: no person in it for this long

@@ -4,6 +4,14 @@ All notable changes are listed here. Versions follow [Semantic Versioning](https
 
 ## [Unreleased]
 
+### Held people who get up
+
+- A person held in a typed zone (bed, seat) is picked up again by a detection up to `held_reach_ft` (8 ft) away, not
+  only within the per-update gate, so standing up from a wide bed continues the same track.
+- If the radar misses someone getting up and a new person appears in that room and walks out within `held_exit_s`
+  (2 min), the hold is released and the name moves to the walker, instead of a ghost staying in the bed for 30 min.
+  The dropped hold fires `lost` with `reason: got_up`.
+
 ### Through-wall echoes
 
 - A radar's view of a person through a wall (pulled into its own room as a second person) is dropped when another
