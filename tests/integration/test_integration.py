@@ -155,6 +155,16 @@ async def test_vacuum_out_is_not_counted(hass: HomeAssistant, setup) -> None:
     assert not any(tr.vacuums_out for tr in eng.trackers.values())
 
 
+async def test_people_home_reaches_the_tracker(hass: HomeAssistant, setup) -> None:
+    eng = hass.data[DOMAIN]["engine"]
+    await _frames(hass, "radar-living", "0,2000,0;0,0,0;0,0,0", n=2)
+    assert all(tr.people_home is None for tr in eng.trackers.values())       # no person entities: no limit
+    hass.states.async_set("person.a", "home")
+    hass.states.async_set("person.b", "not_home")
+    await _frames(hass, "radar-living", "0,2000,0;0,0,0;0,0,0", n=2)
+    assert all(tr.people_home == 1 for tr in eng.trackers.values())
+
+
 async def test_diagnostics(hass: HomeAssistant, setup) -> None:
     from custom_components.casita_plan.diagnostics import async_get_config_entry_diagnostics
     diag = await async_get_config_entry_diagnostics(hass, setup)

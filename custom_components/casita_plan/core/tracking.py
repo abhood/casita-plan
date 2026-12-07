@@ -48,7 +48,7 @@ class Detection:
 #: still-person hold by zone `type`: (seconds a lost track is kept in the zone, seconds while its `hold_when` entity is on)
 ZONE_TYPES: dict[str, tuple[float, float]] = {
     "seating": (600.0, 2700.0),      # sofa, armchair, recliner: 10 min, 45 min while e.g. the TV plays
-    "bed": (1800.0, 36000.0),        # 30 min, 10 h while e.g. a sleep-mode helper or bed sensor is on
+    "bed": (600.0, 36000.0),         # 10 min, 10 h while e.g. a sleep-mode helper or bed sensor is on
     "workstation": (600.0, 3600.0),  # desk: 10 min, 1 h while e.g. the PC is on
     "bath": (600.0, 2400.0),         # tub, toilet: 10 min, 40 min while e.g. the fan or a leak-free tub sensor is on
 }
@@ -152,6 +152,11 @@ class TrackerSettings:
     held_reach_ft: float = 8.0         # a person held in a zone (still, unseen) is picked up by a detection this near
     held_exit_s: float = 120.0         # a new person who appears in a held person's room and walks out within this
                                        # long was that person getting up: the hold is released (no ghost left behind)
+    exit_memory_s: float = 30.0        # ... also when the hold only starts this soon after they walked out
+    getup_walk_ft: float = 4.0         # ... or when they walk at least this far inside the room (a ghost blip does not)
+    settle_s: float = 6.0              # a zone holds a person only after they spent this long in it (not passing through)
+    surplus_hold_s: float = 20.0       # while more people are on the plan than are home, an unseen person is kept at
+                                       # most this long (zone and presence holds included)
     dock_ft: float = 3.0               # a track appearing this near a vacuum's dock while it is out is the vacuum
     pet_filter: bool = False           # tag tracks that appear in a closed, long-empty room as pets
     pet_quiet_s: float = 1800.0        # ... "long-empty": no person in the room for this long
@@ -251,6 +256,10 @@ class Tracker:
         self.extended_zones: set[str] = set()      # typed zones whose `hold_when` entity is on (longer hold)
         self.vacuums_out: set[str] = set()         # vacuum device ids that are away from their dock
         self.open_doors: set[str] = set()          # opening ids whose entity reports open (or unknown)
+        self.people_home: int | None = None        # household members at home (None: unknown, no limit)
+        self.people_elsewhere: int = 0             # people counted on other floors
+        self._exits: list[tuple[float, Track, str]] = []   # (when, walker, room) a new person walked out of a room
+        self._released_by: set[int] = set()        # walkers that already released a hold
         self.events: list[dict] = []               # transitions from the last update()
         self._ids = itertools.count(1)
         self._t = 0.0
@@ -545,6 +554,7 @@ class Tracker:
         # coast / expire; a lost person is kept for handover_s in case they are picked up again nearby
         zones = {z["id"]: z for z in self.zones}
         keep = []
+        trim = self._surplus(now)
         for i, t in enumerate(self.tracks):
             if i not in used_t and t.last_seen != now:
                 t.vx *= 0.5           # a person who vanished from radar has most likely stopped
@@ -556,11 +566,20 @@ class Tracker:
                 limit = max(s.coast_s, s.hold_s) if t.room in present_rooms else s.coast_s
                 held_by, zone_limit = None, 0.0
                 for zid in t.zones:
+                    # only a person who settled in the zone is held there, not one who walked through it
+                    if t.last_seen - t.zone_since.get(zid, t.last_seen) < s.settle_s:
+                        continue
                     h = self.zone_hold(zones[zid]) if zid in zones else 0.0
                     if h > zone_limit:
                         held_by, zone_limit = zid, h
+                if id(t) in trim:      # more people on the plan than are home: this unseen one is probably gone
+                    cap = max(s.coast_s, s.surplus_hold_s)
+                    limit, zone_limit = min(limit, cap), min(zone_limit, cap)
+                was_held = t.held
                 t.held = held_by if limit < age <= zone_limit else None
                 limit = max(limit, zone_limit)
+                if t.held and not was_held and self._exit_for(t, now):
+                    continue                          # someone just got up from here and walked out
             if age <= limit:
                 keep.append(t)
                 continue
@@ -597,6 +616,7 @@ class Tracker:
                                     "via": self.doorway(t.x, t.y, old, t.room), "name": t.name})
                 if not t.resumed and now - t.created <= s.held_exit_s and self.room_at(t.x0, t.y0) == old:
                     released.append((t, old))
+                    self._exits.append((now, t, old))
             if not t.announced:
                 t.announced = True
                 ev = {"type": "new", "track": t.id, "room": t.room, "name": t.name}
@@ -617,17 +637,66 @@ class Tracker:
             t.zones = zs
             self._approach(t, now)
         for t, room in released:
-            self._release_held(t, room)
+            if self._too_many():
+                self._release_held(t, room)
+        # a new person who appeared mid-room where someone is held and has walked a few feet: the held person got up
+        for t in list(self.tracks):
+            if self._too_many() and t.counted and not t.resumed and t.origin == "spawn" and t.id not in self._released_by \
+                    and now - t.created <= s.held_exit_s and t.max_disp >= s.getup_walk_ft and t.room \
+                    and self.room_at(t.x0, t.y0) == t.room:
+                self._release_held(t, t.room, near=True)
+        self._exits = [e for e in self._exits if now - e[0] <= s.exit_memory_s]
+        self._released_by &= {t.id for t in self.tracks} | {w.id for _, w, _ in self._exits}
         return self.tracks
 
-    def _release_held(self, walker: Track, room: str) -> None:
+    def _too_many(self) -> bool:
+        """More people on the plan than are home (or nobody's home status is known): a hold may be released."""
+        if self.people_home is None:
+            return True
+        return sum(1 for t in self.tracks if t.counted) + self.people_elsewhere > self.people_home
+
+    def _surplus(self, now: float) -> set[int]:
+        """The unseen people to let go of sooner while more people are on the plan than are home: as many as the
+        excess, those nearest where someone new just appeared first (the one who got up), then the longest unseen."""
+        if self.people_home is None:
+            return set()
+        excess = sum(1 for t in self.tracks if t.counted) + self.people_elsewhere - self.people_home
+        if excess <= 0:
+            return set()
+        cap = max(self.s.coast_s, self.s.surplus_hold_s)
+        young = [(u.x0, u.y0) for u in self.tracks if u.counted and now - u.created <= self.s.held_exit_s]
+        stale = [u for u in self.tracks if u.counted and now - u.last_seen > cap]
+        stale.sort(key=lambda u: (min((math.hypot(u.x - a, u.y - b) for a, b in young), default=0.0), u.last_seen))
+        return {id(u) for u in stale[:excess]}
+
+    def _exit_for(self, h: Track, now: float) -> bool:
+        """Whether a person who appeared after h, in h's room, walked out of that room in the last exit_memory_s:
+        then h, only now becoming held, is the one who got up (the radar lost them as they stood). Drops h."""
+        for when, walker, room in self._exits:
+            if room == h.room and walker is not h and walker.created >= h.created and walker.id not in self._released_by \
+                    and h.counted and self._too_many():
+                self._released_by.add(walker.id)
+                if walker.name is None and h.name:
+                    walker.name = h.name
+                self.events.append({"type": "lost", "track": h.id, "room": h.room, "zones": list(h.zones),
+                                    "name": h.name, "reason": "got_up", "continued_by": walker.id})
+                return True
+        return False
+
+    def _release_held(self, walker: Track, room: str, near: bool = False) -> None:
         """A person who appeared in `room` and has just walked out of it, while someone is held (still, unseen) in a
         zone there: the radar missed them getting up, so the held person is this walker. Drop the hold (the nearest
-        one to where the walker first appeared) instead of leaving a ghost in the bed or chair."""
-        held = [h for h in self.tracks if h.held and h.room == room and h is not walker and h.counted]
+        one to where the walker first appeared) instead of leaving a ghost in the bed or chair. near: only a held person
+        near where the walker appeared (they walked about inside the room rather than out of it)."""
+        if walker.id in self._released_by:
+            return
+        held = [h for h in self.tracks if h.held and h.room == room and h is not walker and h.counted
+                and h.created <= walker.created
+                and (not near or math.hypot(h.x - walker.x0, h.y - walker.y0) <= self.s.held_reach_ft + self.s.getup_walk_ft)]
         if not held:
             return
         h = min(held, key=lambda h: math.hypot(h.x - walker.x0, h.y - walker.y0))
+        self._released_by.add(walker.id)
         self.tracks.remove(h)
         if walker.name is None and h.name:
             walker.name = h.name

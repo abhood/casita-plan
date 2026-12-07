@@ -4,6 +4,18 @@ All notable changes are listed here. Versions follow [Semantic Versioning](https
 
 ## [Unreleased]
 
+### Holds that let go
+
+- Holds follow the people home (every `person` entity, or the plan's `household:` list): while more people are on
+  the plan than are home, the unseen ones are let go after `surplus_hold_s` (20 s), only as many as the excess.
+- A held person who got up unseen is released when someone new appears mid-room near them and walks a few feet
+  (`getup_walk_ft`), or walks out of the room, also when that happened just before the hold started
+  (`exit_memory_s`). With the count matching the people home, nobody is released this way.
+- Zones only hold someone who settled in them (`settle_s`, 6 s), not someone walking through.
+- The bed hold is 10 min (was 30 min); `hold_when` still extends it.
+- Through-wall echoes of a person another radar has just stopped seeing are dropped too, and a young track that was
+  following an echo is removed (`echo_young_s`). A held person is picked up again up to `held_reach_ft` (8 ft) away.
+
 ### Through-wall echoes
 
 - A radar's view of a person through a wall (pulled into its own room as a second person) is dropped when another

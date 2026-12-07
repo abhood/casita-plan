@@ -58,6 +58,9 @@ def validate(doc: dict) -> list[str]:
     for i, person in enumerate(doc.get("people") or []):
         if not isinstance(person, dict) or not isinstance(person.get("name"), str) or not isinstance(person.get("entity"), str):
             errs.append(f"people[{i}]: needs name and entity (a room/area sensor, e.g. from Bermuda)")
+    hh = doc.get("household")
+    if hh is not None and (not isinstance(hh, list) or not all(isinstance(e, str) and e.startswith("person.") for e in hh)):
+        errs.append("household must be a list of person entity ids (person.*)")
     floors = doc.get("floors")
     if not isinstance(floors, list) or not floors:
         return errs + ["floors must be a non-empty list"]

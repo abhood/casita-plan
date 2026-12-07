@@ -15,7 +15,7 @@ from datetime import timedelta
 from pathlib import Path
 from typing import Any, Callable
 
-from homeassistant.const import STATE_ON
+from homeassistant.const import STATE_HOME, STATE_ON
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers.dispatcher import async_dispatcher_send
@@ -174,10 +174,12 @@ class PlanEngine:
         self.health = {k: v for k, v in self.health.items() if k in self._radar_floor}
         self._people = [p for p in doc.get("people") or [] if p.get("entity") and p.get("name")]
         self.identities = Identities([p["name"] for p in self._people])
+        # who lives here: the plan's `household` list of person entities (empty: every person entity, read each run)
+        self._household = [e for e in doc.get("household") or [] if isinstance(e, str)]
 
         watch = [e for tm in self._radar_ents.values() for t in tm.values() for e in t.values()]
         watch += list(self._presence) + list(self._conditional) + [p["entity"] for p in self._people]
-        watch += list(self._hold_when) + list(self._vacuums) + list(self._doors)
+        watch += list(self._hold_when) + list(self._vacuums) + list(self._doors) + list(self._household)
         if watch:
             self._unsubs.append(async_track_state_change_event(self.hass, sorted(set(watch)), self._on_state))
         self._unsubs.append(self.hass.bus.async_listen(FRAME_EVENT, self._on_frame))
@@ -269,6 +271,13 @@ class PlanEngine:
             self.present_rooms = rooms
             async_dispatcher_send(self.hass, SIGNAL_OCCUPANCY)
 
+    def _people_home(self) -> int | None:
+        """Household members whose person entity is home; None when there are none to go by (no limit)."""
+        states = [self.hass.states.get(e) for e in self._household] if self._household \
+            else self.hass.states.async_all("person")
+        states = [st for st in states if st is not None and st.state not in ("unavailable", "unknown")]
+        return sum(1 for st in states if st.state == STATE_HOME) if states else None
+
     def _state(self, ent: str) -> str:
         st = self.hass.states.get(ent)
         return st.state if st else ""
@@ -349,8 +358,11 @@ class PlanEngine:
         all_events: list[dict] = []
         occ: dict[str, int] = {}
         dwell: dict[str, float] = {}
+        home = self._people_home()
         for fid, tr in self.trackers.items():
             fraw = {rid: pts for rid, pts in raw.items() if self._radar_floor.get(rid) == fid}
+            tr.people_home = home
+            tr.people_elsewhere = sum(1 for f, o in self.trackers.items() if f != fid for t in o.tracks if t.counted)
             tr.update(now, fraw, self.present_rooms)
             self._feed_maps(fid, tr, fraw, now)
             for k, v in tr.occupancy(now).items():

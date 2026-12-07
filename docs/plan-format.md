@@ -39,6 +39,8 @@ display_units: ft                   # ft | m: what the editor shows and accepts 
 people:                             # optional: names for tracks, see tracking.md#naming-people
   - name: Alex
     entity: sensor.alex_phone_area
+household: [person.alex, person.sam] # optional: who lives here (default: every person entity), see
+                                    # tracking.md#still-people; holds are short while more are on the plan
 tracking: {}                        # optional tracker tuning, see tracking.md#tuning
 ```
 
@@ -226,7 +228,7 @@ A zone's `type` says what people do there, so a person the radar loses (because 
 | `type` | Held | Held while `hold_when` is on | Typical `hold_when` |
 |---|---|---|---|
 | `seating` | 10 min | 45 min | the TV (`media_player`), a reading lamp |
-| `bed` | 30 min | 10 h | a sleep-mode helper, a bed occupancy sensor |
+| `bed` | 10 min | 10 h | a sleep-mode helper, a bed occupancy sensor |
 | `workstation` | 10 min | 1 h | the PC (a switch, or a `device_tracker` / ping sensor) |
 | `bath` | 10 min | 40 min | the bathroom fan |
 

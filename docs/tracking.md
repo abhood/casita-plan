@@ -68,13 +68,31 @@ on the plan:
   room is held for up to `hold_s` (45 s by default) after its last detection. The room's `occupied` entity also stays
   on.
 - **Typed zones.** Draw a zone over the couch, bed, desk or tub and set its `type` (seating, bed, workstation, bath).
-  A person the radar loses inside it stays counted for the type's hold (10 min on seating, 30 min in bed), and much
-  longer while the zone's `hold_when` entity is on: the TV is playing, sleep mode is on, the PC is on. The dot is
-  drawn with a dashed ring while it is held. When they get up, the radar sees them move next to the zone and the same
-  track continues. See [plan-format.md](plan-format.md#zones) for the numbers.
+  A person the radar loses inside it stays counted for the type's hold (10 min on seating, 10 min in bed), and much
+  longer while the zone's `hold_when` entity is on: the TV is playing, sleep mode is on, the PC is on. Only someone
+  who settled in the zone is held, at least `settle_s` (6 s) in it before the radar lost them, so walking past the
+  couch leaves nothing behind. The dot is drawn with a dashed ring while it is held. When they get up, the radar
+  usually sees them move next to the zone and the same track continues (up to `held_reach_ft`, 8 ft away). See
+  [plan-format.md](plan-format.md#zones) for the numbers.
 - **Zone holds.** Any zone can also set its own `hold_s` (and `hold_max_s` with `hold_when`).
 - **The LD2450's own presence timeout** (`number.<node>_presence_timeout`) affects its *Presence* binary sensor, not the
   X/Y targets. You can also use that binary sensor as the room's presence sensor in the plan.
+
+**Letting go of a hold.** Often the radar loses someone as they get up and first sees them again further away, as a
+new person, so the hold would leave a ghost behind in the bed or chair. The hold is released (the `lost` event says
+`reason: got_up`) when a person who appeared in that room after the held one:
+
+- walks out of the room within `held_exit_s` (120 s) of appearing, even when the hold only starts up to
+  `exit_memory_s` (30 s) after they left;
+- or walks at least `getup_walk_ft` (4 ft) inside the room, having appeared mid-room (not at a doorway, where a
+  second person would come in) near the held one. A reflection that blinks on for a second does not move that far.
+
+**People home.** The household is every `person` entity, or the plan's `household:` list of them. While more people
+are on the plan than are home, the unseen ones (held in a zone or by a presence sensor) are let go after
+`surplus_hold_s` (20 s), only as many as the excess and the ones nearest where someone new just appeared first. While
+the count matches (or nobody's home status is known) holds work as above, and a new person in the room does not
+release anyone: if one of two people gets out of bed, the other stays counted. A guest makes the count exceed the
+household, so holds are short while they visit; the people the radar can see are always counted.
 
 A zone's `min_dwell_s` does the opposite: the zone only counts someone after they have stayed that long, so walking
 past the couch doesn't turn on the reading lamp.
@@ -233,6 +251,10 @@ tracking:
   room_hold_ft: 1.5       # how far past a room boundary a track must go before it changes room
   doorway_ft: 2.5         # how close to an opening a room change must be to report it as `via`
   wall_ghost_ft: 4.0      # drop a radar's through-wall echo of a person another radar sees directly (0 = off)
+  settle_s: 6             # a zone holds only a person who stayed in it this long before the radar lost them
+  surplus_hold_s: 20      # while more people are on the plan than are home, unseen people are kept this long
+  getup_walk_ft: 4        # a new person who walks this far near a held one releases the hold (they got up)
+  exit_memory_s: 30       # ... or who walked out of the room up to this long before the hold started
   handover_s: 10.0        # a new track this soon after a person was lost nearby continues that person...
   handover_ft: 4.0        # ...if it appears within this distance
   dock_ft: 3.0            # a track appearing this near a vacuum's dock while it is out is the vacuum

@@ -82,7 +82,7 @@ def test_no_handover_when_far_or_late():
 # ---------------------------------------------------------------- typed zone holds
 def test_seating_zone_holds_a_still_person():
     tr = tracker()
-    t = run(tr, 0, [(4, 2)])
+    t = run(tr, 0, [(4, 2)], n=40)                      # sits down: 8 s on the sofa
     assert tr.tracks[0].zones == ["sofa"]
     tr.update(t + 300, {"r": []})                        # 5 min unseen: seating holds 10 min by default
     assert len(tr.tracks) == 1 and tr.tracks[0].held == "sofa"
@@ -93,19 +93,19 @@ def test_seating_zone_holds_a_still_person():
 
 def test_hold_when_extends_and_explicit_hold_overrides_type():
     tr = tracker()
-    t = run(tr, 0, [(20, 8)])
+    t = run(tr, 0, [(20, 8)], n=40)
     tr.update(t + 60, {"r": []})                         # desk: hold_s 30 overrides the workstation default
     assert tr.tracks == []
     tr = tracker()
     tr.extended_zones = {"desk"}                         # switch.pc on: hold_max_s 300
-    t = run(tr, 0, [(20, 8)])
+    t = run(tr, 0, [(20, 8)], n=40)
     tr.update(t + 200, {"r": []})
     assert len(tr.tracks) == 1 and tr.tracks[0].held == "desk"
 
 
 def test_standing_up_from_a_held_seat_is_the_same_track():
     tr = tracker()
-    t = run(tr, 0, [(4, 2)])
+    t = run(tr, 0, [(4, 2)], n=40)
     tid = tr.tracks[0].id
     tr.update(t + 120, {"r": []})
     run(tr, t + 121, [(4.5, 3.5)], n=3)                  # stands up next to the sofa

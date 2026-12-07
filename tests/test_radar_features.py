@@ -125,11 +125,11 @@ def test_zone_events_dwell_and_hold():
     evs = [e for _, es in walk(tr, "rad", [(6, 6)] * 4) for e in es]
     assert any(e["type"] == "zone_enter" and e["zone"] == "sofa" for e in evs)
     assert "sofa" not in tr.occupancy()                    # not yet 1 s in the zone
-    list(walk(tr, "rad", [(6, 6)] * 8, t0=0.6))
+    list(walk(tr, "rad", [(6, 6)] * 40, t0=0.6))           # sits for 6 s
     assert tr.occupancy().get("sofa") == 1 and tr.dwell()["sofa"] >= 1.0
-    tr.update(20.0, {"rad": []})                           # vanished, but within the zone's 30 s hold
+    tr.update(30.0, {"rad": []})                           # vanished, but within the zone's 30 s hold
     assert len(tr.tracks) == 1
-    tr.update(40.0, {"rad": []})
+    tr.update(45.0, {"rad": []})
     assert tr.tracks == [] and tr.events[0]["type"] == "lost"
 
 
