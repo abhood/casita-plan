@@ -133,6 +133,7 @@ class TrackerSettings:
     fuse_dist_ft: float = 2.0          # detections from different radars closer than this are one person
     wall_ghost_ft: float = 4.0         # drop a radar's through-wall view of a person another radar sees directly, if
                                        # within this distance on the other side of a wall (0 = off)
+    echo_young_s: float = 15.0         # a track this young whose detections turn out to be through-wall echoes is removed
     gate_ft: float = 3.5               # max jump to associate a detection with a track (plus max_speed_ftps * dt)
     max_speed_ftps: float = 10.0       # walking fast ~ 5 ft/s
     filter: str = "kalman"             # kalman | alpha_beta
@@ -148,6 +149,9 @@ class TrackerSettings:
     doorway_ft: float = 2.5            # how near an opening a room change must happen to be credited to it
     handover_s: float = 10.0           # a new track this soon after a person was lost nearby continues that person ...
     handover_ft: float = 4.0           # ... if it appears within this distance (keeps id, name, zone timers)
+    held_reach_ft: float = 8.0         # a person held in a zone (still, unseen) is picked up by a detection this near
+    held_exit_s: float = 120.0         # a new person who appears in a held person's room and walks out within this
+                                       # long was that person getting up: the hold is released (no ghost left behind)
     dock_ft: float = 3.0               # a track appearing this near a vacuum's dock while it is out is the vacuum
     pet_filter: bool = False           # tag tracks that appear in a closed, long-empty room as pets
     pet_quiet_s: float = 1800.0        # ... "long-empty": no person in the room for this long
@@ -367,8 +371,14 @@ class Tracker:
         if lim <= 0 or not self.walls or len(self.radars) < 2:
             return dets
 
-        def sees(det: Detection, p: tuple[float, float]) -> bool:      # some radar of det sees p with no wall between
-            return any(src in self.radars and not self.crosses_wall(self.radars[src].at, p, 0.5) for src in det.sources)
+        def sees(det: Detection, p: tuple[float, float]) -> bool:
+            # some radar of det has a clear line to p *and* reports someone there besides det: two people. A radar
+            # with a clear line (say through the edge of a doorway) that reports nobody at p is just misplacing the
+            # person at p, which is the echo case.
+            return any(src in self.radars and not self.crosses_wall(self.radars[src].at, p, 0.5)
+                       and any(o is not det and src in o.sources and math.hypot(o.x - p[0], o.y - p[1]) <= self.s.fuse_dist_ft
+                               for o in dets)
+                       for src in det.sources)
 
         def rank(det: Detection, other: Detection) -> tuple[float, float]:
             # the oldest track this detection continues (near it, and nearer it than the other one)
@@ -389,6 +399,27 @@ class Tracker:
                 if sees(d, (e.x, e.y)) or sees(e, (d.x, d.y)):
                     continue                                    # a radar sees both directly: two people
                 drop.add(k if rank(d, e) <= rank(e, d) else i)
+
+        # The same with a person the other radar has just stopped seeing (sitting still on the toilet, lying in the
+        # tub or bed): their track is still on the plan, coasting or held, so a detection that only reaches that spot
+        # through a wall is their echo. Kept when an older track on this side already follows it (a real person there).
+        for i, d in enumerate(dets):
+            if i in drop:
+                continue
+            for t in self.tracks:
+                if not t.counted or set(t.sources) & set(d.sources):
+                    continue
+                if math.hypot(t.x - d.x, t.y - d.y) > lim or not self.crosses_wall((d.x, d.y), (t.x, t.y)):
+                    continue
+                if sees(d, (t.x, t.y)):
+                    continue
+                own = [u.created for u in self.tracks if u is not t and set(u.sources) & set(d.sources)
+                       and math.hypot(u.x - d.x, u.y - d.y) <= self.s.gate_ft]
+                if own and min(own) < t.created:
+                    continue
+                drop.add(i)
+                break
+        self._echoes = [d for i, d in enumerate(dets) if i in drop]
         return [d for i, d in enumerate(dets) if i not in drop]
 
     def fuse(self, dets: list[Detection]) -> list[Detection]:
@@ -446,8 +477,20 @@ class Tracker:
         for rid, targets in raw.items():
             if rid in self.radars:
                 dets += self.project(rid, targets)
+        self._echoes = []
         dets = self.wall_bleed(self.fuse(dets))
         s = self.s
+        # a young track that was following what now turns out to be a through-wall echo was that echo: drop it now
+        # rather than letting it coast (and hold its room) after its detections stop counting
+        for t in list(self.tracks):
+            if now - t.created > s.echo_young_s or t.held:
+                continue
+            if any(set(e.sources) & set(t.sources) and math.hypot(e.x - t.x, e.y - t.y) <= s.gate_ft for e in self._echoes) \
+                    and not any(math.hypot(d.x - t.x, d.y - t.y) <= s.gate_ft for d in dets):
+                self.tracks.remove(t)
+                if t.announced:
+                    self.events.append({"type": "lost", "track": t.id, "room": t.room, "zones": list(t.zones),
+                                        "name": t.name, "reason": "echo"})
         tdt = min(dt, 1.0)
 
         # predict
@@ -463,10 +506,12 @@ class Tracker:
         gate = s.gate_ft + s.max_speed_ftps * tdt
         cost = []
         for t in self.tracks:
+            # a held person (sitting or lying still, unseen) may first be seen again a few feet away as they get up
+            g = max(gate, s.held_reach_ft) if t.held else gate
             row = []
             for d in dets:
                 dist = math.hypot(d.x - t.x, d.y - t.y)
-                row.append(dist - (0.05 if t.confirmed else 0.0) if dist <= gate else BIG)
+                row.append(dist - (0.05 if t.confirmed else 0.0) if dist <= g else BIG)
             cost.append(row)
         pairs = hungarian(cost) if self.tracks and dets else []
         used_t = {i for i, _ in pairs}
@@ -533,6 +578,7 @@ class Tracker:
                 if t.kind == VACUUM and not any(math.hypot(t.x - p[0], t.y - p[1]) <= s.dock_ft for p in self.docks.values()):
                     t.kind, t.announced = PERSON, False
 
+        released: list[tuple[Track, str]] = []
         for t in self.tracks:
             new = self.room_at(t.x, t.y)
             old = t.room
@@ -549,6 +595,8 @@ class Tracker:
             if old and t.room != old and t.announced:
                 self.events.append({"type": "room", "track": t.id, "from": old, "to": t.room,
                                     "via": self.doorway(t.x, t.y, old, t.room), "name": t.name})
+                if not t.resumed and now - t.created <= s.held_exit_s and self.room_at(t.x0, t.y0) == old:
+                    released.append((t, old))
             if not t.announced:
                 t.announced = True
                 ev = {"type": "new", "track": t.id, "room": t.room, "name": t.name}
@@ -568,7 +616,23 @@ class Tracker:
                     self.events.append({"type": "zone_leave", "track": t.id, "zone": z, "name": t.name})
             t.zones = zs
             self._approach(t, now)
+        for t, room in released:
+            self._release_held(t, room)
         return self.tracks
+
+    def _release_held(self, walker: Track, room: str) -> None:
+        """A person who appeared in `room` and has just walked out of it, while someone is held (still, unseen) in a
+        zone there: the radar missed them getting up, so the held person is this walker. Drop the hold (the nearest
+        one to where the walker first appeared) instead of leaving a ghost in the bed or chair."""
+        held = [h for h in self.tracks if h.held and h.room == room and h is not walker and h.counted]
+        if not held:
+            return
+        h = min(held, key=lambda h: math.hypot(h.x - walker.x0, h.y - walker.y0))
+        self.tracks.remove(h)
+        if walker.name is None and h.name:
+            walker.name = h.name
+        self.events.append({"type": "lost", "track": h.id, "room": h.room, "zones": list(h.zones), "name": h.name,
+                            "reason": "got_up", "continued_by": walker.id})
 
     def _approach(self, t: Track, now: float) -> None:
         """Emit an `approach` event when a person is walking toward a doorway and will reach it within approach_s."""
