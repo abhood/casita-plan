@@ -163,6 +163,7 @@ class TrackerSettings:
     approach_ft: float = 6.0           # approach events: a person within this distance of a doorway ...
     approach_s: float = 2.5            # ... who will reach it within this many seconds ...
     approach_speed_ftps: float = 1.2   # ... walking at least this fast toward it
+    approach_cos: float = 0.6          # ... heading through it within ~53 degrees of straight on (cos of the angle)
     ghost_min_s: float = 900.0         # ghost suggestions: a track that appeared mid-room, lasted this long ...
     ghost_spread_ft: float = 0.6       # ... and never moved more than this (RMS) is probably a reflection
 
@@ -704,35 +705,47 @@ class Tracker:
                             "reason": "got_up", "continued_by": walker.id})
 
     def _approach(self, t: Track, now: float) -> None:
-        """Emit an `approach` event when a person is walking toward a doorway and will reach it within approach_s."""
+        """Emit an `approach` event when a person's path goes through a doorway (not just near it) and they will be
+        there within approach_s. An opening can set its own `approach_ft` / `approach_s`: a wide archway that people
+        walk past can ask for them to be closer and sooner."""
         s = self.s
         t.approached = {k: v for k, v in t.approached.items() if now - v < 10.0}
         sp = math.hypot(t.vx, t.vy)
         if sp < s.approach_speed_ftps or now - t.last_seen > 0.6:
             return
+        ux, uy = t.vx / sp, t.vy / sp
         best = None
         for o in self.openings:
+            reach = float(o.get("approach_ft") or s.approach_ft)
+            within = float(o.get("approach_s") or s.approach_s)
             d = segment_distance((t.x, t.y), o["a"], o["b"])
-            if d > s.approach_ft or d < 0.4 or o["id"] in t.approached:
+            if d > reach or d < 0.4 or o["id"] in t.approached:
                 continue
-            mx, my = (o["a"][0] + o["b"][0]) / 2 - t.x, (o["a"][1] + o["b"][1]) / 2 - t.y
-            dm = math.hypot(mx, my) or 1e-6
-            cos = (t.vx * mx + t.vy * my) / (sp * dm)
-            if cos < 0.8:
-                continue
-            eta = d / (sp * cos)
-            if eta <= s.approach_s and (best is None or eta < best[1]):
-                best = (o, eta)
+            (ax, ay), (bx, by) = o["a"], o["b"]
+            ex, ey = bx - ax, by - ay
+            length = math.hypot(ex, ey) or 1e-6
+            nx, ny = -ey / length, ex / length
+            side = (t.x - ax) * nx + (t.y - ay) * ny          # signed distance from the opening's line
+            facing = ux * nx + uy * ny                         # cos of the angle to straight through
+            if side * facing >= 0 or abs(facing) < s.approach_cos:
+                continue                                       # walking away from it, along it, or across at a slant
+            travel = abs(side) / abs(facing)                   # feet along their path to the opening's line
+            along = ((t.x + ux * travel - ax) * ex + (t.y + uy * travel - ay) * ey) / length
+            if along < -0.5 or along > length + 0.5:
+                continue                                       # their path passes beside the opening, not through it
+            eta = travel / sp
+            if eta <= within and (best is None or eta < best[1]):
+                best = (o, eta, d)
         if best is None:
             return
-        o, eta = best
+        o, eta, d = best
         rooms = self.door_rooms.get(o["id"], [])
         to = next((r for r in rooms if r != t.room), None)
         if t.room and t.room not in rooms:
             return                                    # a doorway that does not lead out of this room
         t.approached[o["id"]] = now
         self.events.append({"type": "approach", "track": t.id, "room": t.room, "to": to, "via": o["id"],
-                            "eta": round(eta, 1), "name": t.name})
+                            "eta": round(eta, 1), "dist": round(d, 1), "name": t.name})
 
     def occupancy(self, now: float | None = None) -> dict[str, int]:
         """{room_or_zone_id: confirmed people count}. Zones with `min_dwell_s` count a person only after that long."""

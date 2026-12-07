@@ -91,6 +91,8 @@ clipping, and for entities. Rooms next to each other may share edges.
   hinge: [27, 31.5]              # swinging kinds: hinge point...
   swing_to: [27, 28.5]           # ...and where the leaf ends when fully open (draws the swing arc)
   cut: true                      # optional: cut the opening out of the wall
+  approach_ft: 3                 # optional: approach events only this close (default: tracking approach_ft)
+  approach_s: 1.5                # optional: ...and this soon (default: tracking approach_s)
 ```
 
 An opening with an `entity` shows open/closed live. A `lock` adds a lock badge.

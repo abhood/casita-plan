@@ -4,6 +4,12 @@ All notable changes are listed here. Versions follow [Semantic Versioning](https
 
 ## [Unreleased]
 
+### Approach events
+
+- An `approach` event needs the person's path to go through the doorway, not just point near it, so walking past a
+  wide archway no longer fires it. The event carries `dist` (ft).
+- An opening can set its own `approach_ft` and `approach_s`.
+
 ### Holds that let go
 
 - Holds follow the people home (every `person` entity, or the plan's `household:` list): while more people are on

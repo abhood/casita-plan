@@ -115,6 +115,9 @@ def _validate_item(coll: str, it: dict) -> list[str]:
             e.append(f"kind must be one of {sorted(OPENING_KINDS)}")
         if not (_num_pair(it.get("a")) and _num_pair(it.get("b"))):
             e.append("needs a and b points")
+        for k in ("approach_ft", "approach_s"):
+            if k in it and (not isinstance(it[k], (int, float)) or isinstance(it[k], bool) or it[k] <= 0):
+                e.append(f"{k} must be a number > 0")
     elif coll in ("lights", "objects", "labels"):
         if not _num_pair(it.get("at")) and not it.get("path") and not (coll == "objects" and it.get("polygon")):
             e.append("needs at [x, y] (or path for strings of lights)")

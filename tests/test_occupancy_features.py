@@ -170,6 +170,31 @@ def test_no_approach_when_walking_along_the_wall():
     assert not [e for e in evs if e["type"] == "approach"]
 
 
+def test_no_approach_when_walking_past_in_front_of_the_door():
+    tr = tracker()
+    t, evs = 0.0, []
+    for k in range(25):                                  # walk south 1 ft in front of the door, heading at its middle
+        t += 0.2
+        tr.update(t, at(tr, (11, 0.5 + k * 0.4)))
+        evs += tr.events
+    assert not [e for e in evs if e["type"] == "approach"]
+
+
+def test_an_opening_can_ask_for_a_closer_approach():
+    floor = {**FLOOR, "openings": [{**FLOOR["openings"][0], "approach_ft": 2, "approach_s": 1}]}
+    tr = tracker_from_floor(floor, TrackerSettings())
+    t, evs = 0.0, []
+    for k in range(20):
+        t += 0.2
+        tr.update(t, at(tr, (4 + k * 0.6, 5.5)))
+        evs += tr.events
+    ap = [e for e in evs if e["type"] == "approach"]
+    assert len(ap) == 1 and ap[0]["dist"] <= 2 and ap[0]["eta"] <= 1
+    assert not validate({"version": 1, "revision": 1, "floors": [floor]})
+    bad = {**floor, "openings": [{**floor["openings"][0], "approach_ft": 0}]}
+    assert any("approach_ft" in m for m in validate({"version": 1, "revision": 1, "floors": [bad]}))
+
+
 # ---------------------------------------------------------------- ghosts
 def test_ghost_candidates_skip_typed_zones_and_walkers():
     tr = tracker(ghost_min_s=60)

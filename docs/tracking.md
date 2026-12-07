@@ -50,7 +50,7 @@ Whenever new radar data arrives, at most **10 times a second**, plus a housekeep
    | `room` | a confirmed track changes room | `from`, `to`, `via` (the door or opening within `doorway_ft`), `name` |
    | `zone_enter` / `zone_leave` | a confirmed track enters or leaves a zone | `zone`, `name` |
    | `lost` | a confirmed track expires | `room`, `zones`, `name` |
-   | `approach` | a person walking toward a doorway will reach it within `approach_s` | `room`, `to`, `via`, `eta` (s), `name` |
+   | `approach` | a person walking toward a doorway will reach it within `approach_s` | `room`, `to`, `via`, `eta` (s), `dist` (ft), `name` |
 
    Vacuums and pets (see [Not people](#not-people)) produce no events.
 
@@ -151,10 +151,25 @@ signal strength or size, so there is no way to tell a cat from a person by the w
 
 ## Approach events
 
-When a person walks toward a doorway (at least `approach_speed_ftps`, heading within about 35° of it, within
-`approach_ft`) and will reach it within `approach_s`, an `approach` event fires once, before they get there. The
-destination room's movement entity fires `approach` with `from`, `via` and `eta`, so a hallway or bathroom light can be
-on by the time they walk in:
+When a person walks toward a doorway (at least `approach_speed_ftps`, within `approach_ft`) on a path that goes
+through it, heading within about 53° of straight through (`approach_cos`), and will be there within `approach_s`, an
+`approach` event fires once, before they get there. Walking past the doorway, even close to it, does not count. The
+event carries `eta` (s) and `dist` (ft). The destination room's movement entity fires `approach` with `from`, `via`
+and `eta`, so a hallway or bathroom light can be on by the time they walk in.
+
+A wide archway that people walk past can ask for a closer, later approach with its own `approach_ft` and `approach_s`
+(see [plan-format.md](plan-format.md#openings)).
+
+```yaml
+- id: hall_archway
+  kind: opening
+  a: [34.8, 12.85]
+  b: [34.8, 17.3]
+  approach_ft: 3      # only within 3 ft of the archway...
+  approach_s: 1.5     # ...and there within 1.5 s
+```
+
+For example:
 
 ```yaml
 triggers:
@@ -263,6 +278,7 @@ tracking:
   approach_ft: 6.0        # approach events: within this distance of a doorway...
   approach_s: 2.5         # ...reaching it within this many seconds...
   approach_speed_ftps: 1.2  # ...walking at least this fast
+  approach_cos: 0.6       # ...on a path through it, within ~53 degrees of straight through
   ghost_min_s: 900        # still-track ghost suggestions: lasted this long...
   ghost_spread_ft: 0.6    # ...without moving more than this (RMS)
 ```
