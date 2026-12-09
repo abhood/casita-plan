@@ -22,6 +22,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_call_later, async_track_state_change_event, async_track_time_interval
 
 from .const import EVENT_TRANSITION, FRAME_EVENT, PLAN_DIR, SIGNAL_EVENT, SIGNAL_OCCUPANCY, SIGNAL_TRACKS
+from .core.activity import Activity
 from .core.learn import Heatmap, suggest_ignore_zones
 from .core.identity import Identities
 from .core.tracking import Tracker, TrackerSettings, tracker_from_floor
@@ -106,6 +107,7 @@ class PlanEngine:
         self.hass = hass
         self.doc: dict = {}
         self.trackers: dict[str, Tracker] = {}
+        self.activity: dict[str, Activity] = {}
         self._radar_floor: dict[str, str] = {}
         self._radar_ents: dict[str, dict[int, dict[str, str]]] = {}
         self._radar_link: dict[str, str] = {}
@@ -141,7 +143,7 @@ class PlanEngine:
         self.doc = doc
         fields = TrackerSettings.__dataclass_fields__
         settings = TrackerSettings(**{k: v for k, v in (doc.get("tracking") or {}).items() if k in fields})
-        self.trackers, self._radar_floor = {}, {}
+        self.trackers, self._radar_floor, self.activity = {}, {}, {}
         self._radar_ents, self._radar_link, self._device_radar = {}, {}, {}
         self._presence, self._conditional, self._hold_when, self._vacuums, self._doors = {}, {}, {}, {}, {}
         for i, floor in enumerate(doc.get("floors") or []):
@@ -150,6 +152,7 @@ class PlanEngine:
             tr._ids = iter(range(i * TRACK_ID_STRIDE + 1, (i + 1) * TRACK_ID_STRIDE))
             self.heatmaps.setdefault(fid, Heatmap(0.5, HEATMAP_HALF_LIFE))
             self.trackers[fid] = tr
+            self.activity[fid] = Activity(floor, tr)
             for s in floor.get("sensors", []) or []:
                 if s.get("kind") == "ld2450" and s["id"] in tr.radars:
                     self._radar_floor[s["id"]] = fid
@@ -359,17 +362,21 @@ class PlanEngine:
         occ: dict[str, int] = {}
         dwell: dict[str, float] = {}
         home = self._people_home()
+        act_changed = False
         for fid, tr in self.trackers.items():
             fraw = {rid: pts for rid, pts in raw.items() if self._radar_floor.get(rid) == fid}
             tr.people_home = home
             tr.people_elsewhere = sum(1 for f, o in self.trackers.items() if f != fid for t in o.tracks if t.counted)
             tr.update(now, fraw, self.present_rooms)
+            before = self.activity[fid].signature()
+            act = self.activity[fid].update(now, self.present_rooms)
+            act_changed = act_changed or self.activity[fid].signature() != before
             self._feed_maps(fid, tr, fraw, now)
             for k, v in tr.occupancy(now).items():
                 occ[k] = occ.get(k, 0) + v
             for k, v in tr.dwell(now).items():
                 dwell[k] = max(dwell.get(k, 0.0), v)
-            all_events += [{**e, "floor": fid} for e in tr.events]
+            all_events += [{**e, "floor": fid} for e in tr.events + act]
         self._identity_events: list[dict] = []
         self._name_people(now)
         tracks = [{**t.as_dict(now), "floor": fid} for fid, tr in self.trackers.items() for t in tr.tracks]
@@ -400,7 +407,8 @@ class PlanEngine:
         logged = all_events + self._identity_events
         if logged:
             self.recent_events = (self.recent_events + [{**e, "ts": round(now, 2)} for e in logged])[-50:]
-        changed = occ != self.occupancy or {k: int(v) for k, v in dwell.items()} != {k: int(v) for k, v in self.dwell.items()}
+        whole = {k: int(v) for k, v in dwell.items()}
+        changed = act_changed or occ != self.occupancy or whole != {k: int(v) for k, v in self.dwell.items()}
         self.occupancy, self.dwell = occ, dwell
         if changed:
             async_dispatcher_send(self.hass, SIGNAL_OCCUPANCY)
@@ -437,6 +445,13 @@ class PlanEngine:
                         "minutes": round(g["age"] / 60)})
         return out
 
+    def activity_state(self, key: str, now: float | None = None) -> dict | None:
+        """A space's activity (active, since, reason, visits, ...), or None if no floor has that space."""
+        for act in self.activity.values():
+            if key in act.spaces:
+                return act.state(key, now or time.time())
+        return None
+
     # ------------------------------------------------------------------ status (for get_status / assistants)
     def status(self, now: float | None = None) -> dict:
         now = now or time.time()
@@ -457,6 +472,7 @@ class PlanEngine:
                 "others": [{"kind": t.kind, "room": t.room, "at": [round(t.x, 1), round(t.y, 1)]}
                            for t in tr.tracks if t.confirmed and not t.counted],
                 "open_doors": sorted(tr.open_doors),
+                "spaces": {k: self.activity[fid].state(k, now) for k in self.activity[fid].spaces},
             }
         return {
             "time": time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime(now)),

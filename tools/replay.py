@@ -23,6 +23,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from planlib import Plan  # noqa: E402
+from planlib.activity import Activity  # noqa: E402
 from planlib.tracking import TrackerSettings, tracker_from_floor  # noqa: E402
 
 
@@ -58,6 +59,10 @@ def replay(plan: Plan, frames: list[dict], overrides: dict, quiet: bool = False,
     base = {k: v for k, v in (doc.get("tracking") or {}).items() if k in TrackerSettings.__dataclass_fields__}
     settings = TrackerSettings(**{**base, **overrides})
     trackers = {f.get("id", "main"): tracker_from_floor(f, settings) for f in doc["floors"]}
+    activities = {f.get("id", "main"): Activity(f, trackers[f.get("id", "main")]) for f in doc["floors"]}
+    active_s: dict[str, float] = defaultdict(float)
+    activations: dict[str, int] = defaultdict(int)
+    zone_flips = 0
     radar_floor = {rid: fid for fid, tr in trackers.items() for rid in tr.radars}
     occupied = defaultdict(float)
     created = 0
@@ -78,10 +83,19 @@ def replay(plan: Plan, frames: list[dict], overrides: dict, quiet: bool = False,
         for fid, tr in trackers.items():
             raw = {rid: pts for rid, pts in fr["raw"].items() if radar_floor.get(rid) == fid}
             tr.update(now, raw)
+            act_events = activities[fid].update(now)
+            for sp in activities[fid].spaces.values():
+                if sp.active:
+                    active_s[sp.id] += dt
+            for e in act_events:
+                if e["type"] == "active":
+                    activations[e["space"]] += 1
             for k, n in tr.occupancy(now).items():
                 if n:
                     occupied[k] += dt
-            for e in tr.events:
+            for e in tr.events + act_events:
+                if e["type"] in ("zone_enter", "zone_leave"):
+                    zone_flips += 1
                 if e["type"] == "new":
                     created += 1
                     t = next((x for x in tr.tracks if x.id == e["track"]), None)
@@ -103,11 +117,14 @@ def replay(plan: Plan, frames: list[dict], overrides: dict, quiet: bool = False,
         fh.close()
     longest = sorted(((v[1] - v[0], k) for k, v in lifetimes.items()), reverse=True)[:5]
     return {"duration_s": round(prev_t - t0, 1), "frames": len(frames), "tracks_confirmed": len(lifetimes), "tracks_created": created,
-            "reborn_nearby": reborn, "occupied_s": {k: round(v, 1) for k, v in sorted(occupied.items())},
+            "reborn_nearby": reborn, "zone_changes": zone_flips, "occupied_s": {k: round(v, 1) for k, v in sorted(occupied.items())},
+            "active_s": {k: round(v, 1) for k, v in sorted(active_s.items())}, "activations": dict(activations),
             "longest_tracks_s": [(f"{k[0]}#{k[1]}", round(d, 1)) for d, k in longest], "settings": vars(settings)}
 
 
 def describe(e: dict) -> str:
+    if e["type"] in ("active", "inactive"):
+        return f"SPACE {e['space']} {e['type'].upper()}: {e['reason']}"
     who = f"#{e['track']}" + (f" ({e['name']})" if e.get("name") else "")
     if e["type"] == "room":
         via = f" via {e['via']}" if e.get("via") else ""
@@ -117,7 +134,9 @@ def describe(e: dict) -> str:
     if e["type"] == "new":
         return f"{who} appeared in {e.get('room')}"
     if e["type"] == "lost":
-        return f"{who} lost in {e.get('room')}"
+        zones = f" (zones {', '.join(e['zones'])})" if e.get("zones") else ""
+        why = f" [{e['reason']}]" if e.get("reason") else ""
+        return f"{who} lost in {e.get('room')}{zones}{why}"
     return json.dumps(e)
 
 

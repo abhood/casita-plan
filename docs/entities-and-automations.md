@@ -16,6 +16,7 @@ All entities belong to one device, **Casita Plan**. Entity ids are fixed, built 
 | `sensor.plan_<person>_room` | every entry under `people:` | room id of the track carrying that name, or unknown | `tracking` (tracked / unknown / away), `zones`, `track`, `presence_rooms` |
 | `event.plan_<room>_movement` | every radar-covered room | fires `enter` / `leave`, and `approach` a moment before someone walks in | `from` / `to`, `via` (door or opening), `eta` (approach), `person`, `track` |
 | `event.plan_<zone>_movement` | every zone | fires `enter` / `leave` | `person`, `track` |
+| `binary_sensor.plan_<room or zone>_active` | every room or zone with an `activity` block | on while someone is in it by its rules, also where no radar sees them ([plan-format.md](plan-format.md#activity-rooms-and-zones)) | `reason` (occupied, from &lt;room&gt;, approach via &lt;opening&gt;), `since`, `visits`, `release_at` (at the latest), `names`, `released` (why it last went off: exit to &lt;room&gt;, timeout, walked past, empty) |
 
 - Rooms only covered by presence sensors get an `occupied` entity but no `people` count or movement events, because a
   PIR cannot count.
@@ -34,7 +35,7 @@ Every room change, zone enter / leave, new track and lost track is also fired on
 ```yaml
 event_type: casita_plan_transition
 data:
-  type: room            # new | room | zone_enter | zone_leave | lost | approach
+  type: room            # new | room | zone_enter | zone_leave | lost | approach | active | inactive
   track: 3
   from: hall
   to: master_bedroom
@@ -42,6 +43,9 @@ data:
   name: Alex            # when the track is named (see tracking.md#naming-people)
   floor: main
 ```
+
+`active` / `inactive` are about a space with an `activity` block, not a track: `{type: active, space: east_hall,
+reason: from hall_bathroom, floor: main}`, `{type: inactive, space: east_hall, reason: exit to living}`.
 
 ## Using them
 

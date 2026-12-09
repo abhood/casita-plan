@@ -81,7 +81,54 @@ def validate(doc: dict) -> list[str]:
                     errs.append(f"{where}: duplicate id (also {seen_global[iid]})")
                 seen_global[iid] = where
                 errs += [f"{where}: {m}" for m in _validate_item(coll, item)]
+        for coll in ("rooms", "zones"):
+            for item in f.get(coll, []) or []:
+                if "activity" in item:
+                    errs += [f"{fid}/{coll}/{item.get('id')}: activity: {m}" for m in _validate_activity(item["activity"], f)]
     return errs
+
+
+def _number(v: Any, positive: bool = False) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and (v > 0 if positive else v >= 0)
+
+
+def _validate_activity(act: Any, floor: dict) -> list[str]:
+    """A room's or zone's `activity` block (see planlib/activity.py), checked against the floor's ids."""
+    if not isinstance(act, dict):
+        return ["must be a mapping"]
+    e: list[str] = []
+    rooms = {r.get("id") for r in floor.get("rooms", []) or []}
+    zones = {z.get("id") for z in floor.get("zones", []) or [] if z.get("kind", "zone") == "zone"}
+    openings = {o.get("id") for o in floor.get("openings", []) or []}
+    for k in ("max_s", "stay_out_s"):
+        if k in act and not _number(act[k], positive=k == "max_s"):
+            e.append(f"{k} must be a number {'> 0' if k == 'max_s' else '>= 0'}")
+    if "enabled" in act and not isinstance(act["enabled"], bool):
+        e.append("enabled must be true or false")
+    ex = act.get("exit_to")
+    if ex is not None and not (isinstance(ex, list) and all(r in rooms for r in ex)):
+        e.append(f"exit_to must be a list of room ids on this floor (got {ex!r})")
+    rules = act.get("rules", [])
+    if not isinstance(rules, list):
+        return e + ["rules must be a list"]
+    for i, r in enumerate(rules):
+        w = f"rules[{i}]"
+        if not isinstance(r, dict) or sum(1 for k in ("occupied", "enter_from", "approach") if r.get(k)) != 1:
+            e.append(f"{w}: needs exactly one of occupied: true, enter_from: <room>, approach: <opening>")
+            continue
+        if r.get("enter_from") and r["enter_from"] not in rooms:
+            e.append(f"{w}: enter_from {r['enter_from']!r} is not a room on this floor")
+        if r.get("via") and r["via"] not in openings:
+            e.append(f"{w}: via {r['via']!r} is not an opening on this floor")
+        if r.get("approach") and r["approach"] not in openings:
+            e.append(f"{w}: approach {r['approach']!r} is not an opening on this floor")
+        li = r.get("lost_in")
+        if li is not None and not (isinstance(li, list) and all(z in zones for z in li)):
+            e.append(f"{w}: lost_in must be a list of zone ids on this floor (got {li!r})")
+        for k in ("bounce_s", "confirm_s", "hold_s"):
+            if k in r and not _number(r[k]):
+                e.append(f"{w}: {k} must be a number >= 0")
+    return e
 
 
 def _validate_item(coll: str, it: dict) -> list[str]:
@@ -103,6 +150,8 @@ def _validate_item(coll: str, it: dict) -> list[str]:
                     e.append(f"{k} must be an entity id")
             if "hold_max_s" in it and (not isinstance(it["hold_max_s"], (int, float)) or it["hold_max_s"] < 0):
                 e.append("hold_max_s must be a number >= 0")
+            if "sigma_ft" in it and not _number(it["sigma_ft"], positive=True):
+                e.append("sigma_ft must be a number > 0")
             if it.get("type") is not None and it["type"] not in ZONE_TYPES:
                 e.append(f"type must be one of {sorted(ZONE_TYPES)}")
     elif coll == "walls":

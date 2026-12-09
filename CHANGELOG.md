@@ -4,6 +4,22 @@ All notable changes are listed here. Versions follow [Semantic Versioning](https
 
 ## [Unreleased]
 
+### Soft zones
+
+- A person is a blur, not a point: zone membership goes by the share of their position blur inside the zone
+  (`zone_sigma_ft`, or a zone's own `sigma_ft`), averaged over `zone_tau_s`, with an enter (`zone_enter_p`) and a
+  lower leave (`zone_leave_p`) threshold. Edge flicker is gone (zone changes down 60-75 % on recordings) and a foot of
+  radar error no longer puts someone into a small zone next to them. `zone_soft: false` restores the point test.
+- A person the radar loses keeps the zones they were last seen in (the `lost` event's `zones`).
+
+### Space activity
+
+- A room or zone can have an `activity` block: rules for when the space counts as active (`occupied`, `enter_from`
+  with `via` / `lost_in` / `bounce_s`, `approach` with `confirm_s`) and when that ends (`exit_to` + `stay_out_s`,
+  `max_s`). It gets `binary_sensor.plan_<id>_active` with the reason, and `active` / `inactive` transition events.
+  Made for hallways no radar sees, between rooms that radars do.
+- `tools/replay.py` reports activity and zone changes.
+
 ### Approach events
 
 - An `approach` event needs the person's path to go through the doorway, not just point near it, so walking past a

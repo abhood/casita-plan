@@ -281,6 +281,11 @@ tracking:
   approach_cos: 0.6       # ...on a path through it, within ~53 degrees of straight through
   ghost_min_s: 900        # still-track ghost suggestions: lasted this long...
   ghost_spread_ft: 0.6    # ...without moving more than this (RMS)
+  zone_soft: true         # soft zones: a person is a blur (see plan-format.md#zones); false: the point decides
+  zone_sigma_ft: 0.5      # ...this wide (1 sigma); a zone's own sigma_ft overrides it
+  zone_tau_s: 0.3         # ...the share of it inside a zone averaged over about this long
+  zone_enter_p: 0.6       # ...in the zone from this share
+  zone_leave_p: 0.3       # ...out of it below this
 ```
 
 Changes apply as soon as the plan is saved.
@@ -298,4 +303,6 @@ Symptoms and what to adjust:
 | A person stays on the couch after leaving | Shorten the zone's `hold_s` / `hold_max_s`, or use a `hold_when` that turns off when they leave |
 | One person gets two ids after a pause | Raise `handover_s` / `handover_ft` |
 | Lights go off when someone pauses in a doorway | Raise `room_hold_ft` |
+| A person at the edge of a zone flickers in and out | Raise the zone's `sigma_ft`, or widen the gap between `zone_enter_p` and `zone_leave_p` |
+| A small zone misses people who are in it | Lower its `sigma_ft` (the blur spills out of a zone narrower than about 3 × `sigma_ft`) |
 | Walking past turns a zone on | Give the zone `min_dwell_s` |

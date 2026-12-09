@@ -70,6 +70,9 @@ class Track:
     room: str | None = None
     zones: list[str] = field(default_factory=list)
     zone_since: dict[str, float] = field(default_factory=dict)
+    zone_p: dict[str, float] = field(default_factory=dict)    # soft zones: smoothed share of this person inside each zone
+    zone_last: dict[str, float] = field(default_factory=dict)  # ... the share at the last sighting (unsmoothed)
+    zone_t: float = 0.0                                       # ... as of this time
     name: str | None = None                  # person label (set by the integration's identity binding)
     announced: bool = False                  # enter events sent (a track only reports once it is confirmed)
     kind: str = PERSON                       # person | vacuum | pet (vacuums and pets are tracked but not counted)
@@ -166,6 +169,55 @@ class TrackerSettings:
     approach_cos: float = 0.6          # ... heading through it within ~53 degrees of straight on (cos of the angle)
     ghost_min_s: float = 900.0         # ghost suggestions: a track that appeared mid-room, lasted this long ...
     ghost_spread_ft: float = 0.6       # ... and never moved more than this (RMS) is probably a reflection
+    zone_soft: bool = True             # soft zones: a person is a blur, not a point (False: the point decides, as before)
+    zone_sigma_ft: float = 0.5         # ... at least this wide (1 sigma, ft; a zone's own `sigma_ft` overrides it) ...
+    zone_tau_s: float = 0.3            # ... and the share of it inside a zone is averaged over about this long ...
+    zone_enter_p: float = 0.6          # ... a person enters a zone when that share reaches this ...
+    zone_leave_p: float = 0.3          # ... and leaves it when it falls below this (in between: no change)
+
+
+# ---------------------------------------------------------------------------------------------------- soft zones
+def _phi(z: float) -> float:
+    return 0.5 * (1.0 + math.erf(z / math.sqrt(2.0)))
+
+
+def _rect(poly: list) -> tuple[float, float, float, float] | None:
+    """(x0, x1, y0, y1) when the polygon is an axis-aligned rectangle, else None."""
+    pts = [tuple(p) for p in poly]
+    if len(pts) == 5 and pts[0] == pts[-1]:
+        pts = pts[:4]
+    if len(pts) != 4:
+        return None
+    for (ax, ay), (bx, by) in zip(pts, pts[1:] + pts[:1]):
+        if abs(ax - bx) > 1e-6 and abs(ay - by) > 1e-6:
+            return None
+    xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+    return min(xs), max(xs), min(ys), max(ys)
+
+
+#: sample offsets (in sigmas) and Gaussian weights for zones that are not rectangles: a 12 x 12 grid over +-2.75 sigma
+#: (offset half a step so no sample sits on the person's own x or y, where a zone edge through them would split it unevenly)
+_STEPS = [(i + 0.5) * 0.5 for i in range(-6, 6)]
+_GRID = [(a, b, math.exp(-0.5 * (a * a + b * b))) for a in _STEPS for b in _STEPS]
+_GRID_W = sum(w for _, _, w in _GRID)
+
+
+_AUTO = object()
+
+
+def blur_inside(x: float, y: float, sigma: float, poly: list, rect=_AUTO) -> float:
+    """Share of a round Gaussian blur (centre x, y, standard deviation sigma ft) that lies inside the polygon: exact for
+    an axis-aligned rectangle, sampled otherwise. rect: the polygon's _rect(), if already known."""
+    if rect is _AUTO:
+        rect = _rect(poly)
+    if rect is not None:
+        x0, x1, y0, y1 = rect
+        return max(0.0, (_phi((x1 - x) / sigma) - _phi((x0 - x) / sigma)) * (_phi((y1 - y) / sigma) - _phi((y0 - y) / sigma)))
+    xs, ys = [p[0] for p in poly], [p[1] for p in poly]
+    r = 3 * sigma
+    if x + r < min(xs) or x - r > max(xs) or y + r < min(ys) or y - r > max(ys):
+        return 0.0
+    return sum(w for i, j, w in _GRID if point_in_polygon((x + i * sigma, y + j * sigma), poly)) / _GRID_W
 
 
 # ---------------------------------------------------------------------------------------------------- assignment
@@ -247,6 +299,7 @@ class Tracker:
         self.rooms = {r["id"]: r for r in rooms}
         self.walls = [w for w in (walls or []) if w.get("a") and w.get("b") and w.get("style") != "mockup"]
         self.zones = [z for z in zones if z.get("kind", "zone") == "zone"]
+        self._zone_rect = {z["id"]: _rect(z["polygon"]) for z in self.zones}
         self.ignore = [z for z in zones if z.get("kind") == "ignore"]
         self.openings = [o for o in (openings or []) if o.get("a") and o.get("b") and o.get("kind") not in WINDOW_KINDS]
         self.radars = {r.id: r for r in radars}
@@ -298,6 +351,45 @@ class Tracker:
 
     def zones_at(self, x: float, y: float) -> list[str]:
         return [z["id"] for z in self.zones if point_in_polygon((x, y), z["polygon"])]
+
+    def zone_share(self, t: Track) -> dict[str, float]:
+        """{zone id: share of t's position blur inside it} for the zones it reaches. The blur is the zone's `sigma_ft`
+        (or zone_sigma_ft) combined with the tracker's own position uncertainty."""
+        var = max(t.px[0], t.py[0])
+        out = {}
+        for z in self.zones:
+            sig = math.sqrt(float(z.get("sigma_ft") or self.s.zone_sigma_ft) ** 2 + var)
+            p = blur_inside(t.x, t.y, min(max(sig, 0.05), 3.0), z["polygon"], self._zone_rect.get(z["id"]))
+            if p > 1e-4:
+                out[z["id"]] = p
+        return out
+
+    def _zones_for(self, t: Track, now: float) -> list[str]:
+        """Zones a track is in. Soft zones: the share of its blur inside each zone, averaged over zone_tau_s, with an
+        enter and a lower leave threshold, so a person near a small zone's edge does not flicker in and out of it, and
+        radar error of a foot does not put someone at the sink into the doorway. Unseen tracks keep their zones."""
+        s = self.s
+        if not s.zone_soft:
+            return self.zones_at(t.x, t.y)
+        if t.last_seen != now:
+            if t.zone_t != t.last_seen:
+                return list(t.zones)               # unseen: they keep the zones they had
+            # just went out of view: where they were last seen counts in full (a person walking into a doorway strip
+            # and vanishing there is in it, though the average had not caught up yet)
+            t.zone_p, t.zone_t = dict(t.zone_last), -1.0
+            return [z["id"] for z in self.zones
+                    if t.zone_p.get(z["id"], 0.0) >= (s.zone_leave_p if z["id"] in t.zones else s.zone_enter_p)]
+        share = self.zone_share(t)
+        t.zone_last = share
+        if t.zone_t <= 0:
+            t.zone_p = dict(share)                 # first sight (or seen again): take it as it is
+        else:
+            a = 1.0 - math.exp(-max(now - t.zone_t, 0.0) / max(s.zone_tau_s, 1e-3))
+            t.zone_p = {z: v for z in set(t.zone_p) | set(share)
+                        if (v := t.zone_p.get(z, 0.0) + a * (share.get(z, 0.0) - t.zone_p.get(z, 0.0))) > 1e-3}
+        t.zone_t = now
+        return [z["id"] for z in self.zones
+                if t.zone_p.get(z["id"], 0.0) >= (s.zone_leave_p if z["id"] in t.zones else s.zone_enter_p)]
 
     def ignored(self, x: float, y: float) -> bool:
         return any(z["id"] not in self.inactive_zones and point_in_polygon((x, y), z["polygon"]) for z in self.ignore)
@@ -462,7 +554,7 @@ class Tracker:
             self._lost.remove(best)
             return replace(best, x=d.x, y=d.y, vx=0.0, vy=0.0, hits=1, last_seen=now, sources=d.sources, px=cov,
                            py=list(cov), announced=False, held=None, resumed=best.resumed + 1, approached={},
-                           zones=list(best.zones), zone_since=dict(best.zone_since))
+                           zones=list(best.zones), zone_since=dict(best.zone_since), zone_p=dict(best.zone_p), zone_t=0.0)
         t = Track(next(self._ids), d.x, d.y, last_seen=now, created=now, sources=d.sources, px=cov, py=list(cov))
         t.origin = "door" if self.near_doorway(d.x, d.y) else "spawn"
         if any(vid in self.vacuums_out and math.hypot(d.x - p[0], d.y - p[1]) <= self.s.dock_ft
@@ -605,7 +697,7 @@ class Tracker:
             # keep the current room while the track is still within room_hold_ft of it
             if not (t.room and new != t.room and self._near_room(t.x, t.y, t.room, s.room_hold_ft)):
                 t.room = new or t.room
-            zs = self.zones_at(t.x, t.y)
+            zs = self._zones_for(t, now)
             if not t.counted:
                 t.zone_since = {z: t.zone_since.get(z, now) for z in zs}
                 t.zones = zs

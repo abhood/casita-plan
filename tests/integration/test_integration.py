@@ -170,3 +170,29 @@ async def test_diagnostics(hass: HomeAssistant, setup) -> None:
     diag = await async_get_config_entry_diagnostics(hass, setup)
     assert diag["plan_summary"]["floors"][0]["rooms"] >= 5
     assert {r["id"] for r in diag["radars"]} >= {"radar_living"}
+
+
+async def test_activity_sensor(hass: HomeAssistant) -> None:
+    """A room with an `activity` block gets binary_sensor.plan_<room>_active and active / inactive transitions."""
+    import yaml
+    d = Path(hass.config.path("casita_plan"))
+    d.mkdir(parents=True, exist_ok=True)
+    doc = yaml.safe_load(DEMO.read_text(encoding="utf-8"))
+    living = next(r for r in doc["floors"][0]["rooms"] if r["id"] == "living")
+    living["activity"] = {"max_s": 30, "rules": [{"occupied": True, "hold_s": 0}]}
+    (d / "plan.yaml").write_text(yaml.safe_dump(doc, sort_keys=False), encoding="utf-8")
+    entry = MockConfigEntry(domain=DOMAIN, title="Casita Plan", data={})
+    entry.add_to_hass(hass)
+    with patch("homeassistant.components.panel_custom.async_register_panel"):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+    fired = []
+    hass.bus.async_listen(EVENT_TRANSITION, lambda e: fired.append(e.data))
+    assert hass.states.get("binary_sensor.plan_living_active").state == "off"
+    await _frames(hass, "radar-living", "0,2000,0;0,0,0;0,0,0")
+    st = hass.states.get("binary_sensor.plan_living_active")
+    assert st.state == "on" and st.attributes["reason"] == "occupied"
+    assert any(e["type"] == "active" and e["space"] == "living" for e in fired)
+    assert hass.data[DOMAIN]["engine"].status()["floors"][doc["floors"][0]["id"]]["spaces"]["living"]["active"]
+    await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()

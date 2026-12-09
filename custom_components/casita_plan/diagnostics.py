@@ -34,5 +34,6 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: ConfigE
         "tracks": [async_redact_data(t, {"name"}) for t in (eng.last_payload.get("tracks") if eng else [])],
         "raw": eng.last_payload.get("raw") if eng else [],
         "occupancy": eng.occupancy if eng else {},
+        "activity": {k: act.state(k, now) for act in (eng.activity.values() if eng else []) for k in act.spaces},
         "recent_events": [async_redact_data(e, {"name"}) for e in (eng.recent_events if eng else [])],
     }

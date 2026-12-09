@@ -69,6 +69,40 @@ own `background:` (same keys). Floor ids must be unique.
 Draw room polygons on the **inside** faces of the walls. Rooms are used for occupancy tint, for radar coverage
 clipping, and for entities. Rooms next to each other may share edges.
 
+### activity (rooms and zones)
+
+A room or zone with an `activity` block gets `binary_sensor.plan_<id>_active`: on while someone is in the space by
+these rules, including while no radar can see them there. That is the point for a hallway between two radar rooms:
+people are only seen going in and coming out at its edges.
+
+```yaml
+- id: east_hall
+  name: Hall
+  polygon: [[35, 12.85], [38, 12.85], [38, 19.9], [35, 19.9]]
+  activity:
+    enabled: true                # optional (false: no entity)
+    max_s: 90                    # a visit nobody saw end ends after this long (they went into a room with no radar)
+    exit_to: [living, hall_bathroom]   # rooms where people are seen coming back out (default: the enter_from rooms)
+    stay_out_s: 4                # ... a visit ends once the person seen coming out is still out there this long
+    rules:
+      - occupied: true           # active while the tracker counts someone in here (or a presence sensor is on)
+        hold_s: 0                # ... and this long after
+      - enter_from: hall_bathroom   # someone walks out of this room into here: the radar sees them cross ...
+        via: hall_bath_door         # ... through this opening (optional) ...
+        lost_in: [hall_bath_doorway]   # ... or loses them in one of these zones of that room (they walked out of view)
+        bounce_s: 1.0               # ... and they are not back in that room this soon after
+      - approach: east_hall_archway # someone heads through this opening into here (active before they arrive) ...
+        confirm_s: 5                # ... and is lost from view or seen in here within this long (else: walked past)
+```
+
+Each rule needs exactly one of `occupied`, `enter_from` or `approach`. A person seen coming out means: a radar sees a
+track leave the space into an `exit_to` room, or a new track appear in an `exit_to` room at an opening from the space
+(or the walker reappear there). It must still be there, outside the space, `stay_out_s` later. That ends their visit,
+or the oldest one when the space cannot tell who it was.
+
+`lost_in` works best with a small zone just inside the door (see `sigma_ft` under [zones](#zones)): someone at the sink
+or on the toilet whom the radar loses is not in it, so only a walk out of the door counts.
+
 ## walls
 
 ```yaml
@@ -215,6 +249,8 @@ Other kinds, `contact` and `other`, are drawn but take no part in tracking.
   hold_state: playing            # ...or in exactly this state
   hold_s: 600                    # optional: how long to keep a person the radar lost here (default: from type)
   hold_max_s: 2700               # optional: ...and while hold_when is on (default: from type)
+  sigma_ft: 0.5                  # optional: how blurry a person is to this zone (default: tracking zone_sigma_ft)
+  activity: {...}                # optional: see rooms -> activity
 
 - id: living_fan_ignore
   kind: ignore
@@ -224,6 +260,13 @@ Other kinds, `contact` and `other`, are drawn but take no part in tracking.
 ```
 
 Zones can overlap rooms and each other. Ignore zones apply to every radar on their floor.
+
+**Soft zones.** A person is a blur, not a point: radar error is about a foot, as big as a small zone. A person is in
+a zone once at least `zone_enter_p` (60 %) of their blur has been inside it (averaged over `zone_tau_s`, 0.3 s), and
+leaves it when that falls below `zone_leave_p` (30 %). So someone standing on a zone's edge does not flicker in and
+out, and someone a foot outside a 1.5 ft doorway strip is not in it. The blur is `sigma_ft` (default
+`zone_sigma_ft`, 0.5 ft) combined with the tracker's own uncertainty. When the radar loses someone, the place they
+were last seen decides. Set `zone_soft: false` under `tracking` to go back to the point test.
 
 A zone's `type` says what people do there, so a person the radar loses (because they sat or lay still) stays counted:
 

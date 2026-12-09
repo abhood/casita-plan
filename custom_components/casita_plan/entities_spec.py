@@ -35,6 +35,19 @@ def occupancy_targets(doc: dict) -> list[dict]:
     return out
 
 
+def activity_targets(doc: dict) -> list[dict]:
+    """[{key, name, kind: room|zone, floor}] for every room and zone with an enabled `activity` block."""
+    out = []
+    for floor in doc.get("floors") or []:
+        for coll, kind in (("rooms", "room"), ("zones", "zone")):
+            for it in floor.get(coll, []) or []:
+                act = it.get("activity")
+                if isinstance(act, dict) and act.get("enabled") is not False and it.get("kind", "zone") == "zone":
+                    out.append({"key": it["id"], "name": it.get("name") or it["id"], "kind": kind,
+                                "floor": floor.get("id", "main")})
+    return out
+
+
 def people_targets(doc: dict) -> list[dict]:
     return [{"key": slug(p["name"]), "name": p["name"]} for p in doc.get("people") or [] if p.get("name") and p.get("entity")]
 
@@ -42,4 +55,5 @@ def people_targets(doc: dict) -> list[dict]:
 def entity_keys(doc: dict) -> tuple:
     """When this changes, the set of entities changed and the config entry reloads."""
     return (tuple(sorted((k["key"], k["name"], k["radar"]) for k in occupancy_targets(doc))),
-            tuple(sorted((p["key"], p["name"]) for p in people_targets(doc))))
+            tuple(sorted((p["key"], p["name"]) for p in people_targets(doc))),
+            tuple(sorted((a["key"], a["name"]) for a in activity_targets(doc))))
